@@ -45,6 +45,7 @@ final class Apps {
     static final class Summary {
         final List<Entry> top = new ArrayList<>();
         String active;
+        Entry foreground;
         long total;
     }
 
@@ -87,6 +88,9 @@ final class Apps {
             Timeline timeline = read(c, start - 6 * 3600_000, start, end);
             result.active = timeline.current();
             Map<String, Long> usage = timeline.finish(end);
+            if (result.active != null && !"com.android.systemui".equals(result.active)) {
+                result.foreground = entry(c, result.active, usage.getOrDefault(result.active, 0L));
+            }
             for (Map.Entry<String, Long> item : usage.entrySet()) {
                 if ("com.android.systemui".equals(item.getKey())) continue;
                 result.total += item.getValue();

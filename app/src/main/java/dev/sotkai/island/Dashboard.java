@@ -7,6 +7,7 @@ import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import static dev.sotkai.island.Ui.*;
@@ -19,6 +20,8 @@ final class Dashboard {
     final int section;
     final LinearLayout body;
     private FrameLayout stage;
+    private FrameLayout pinnedStage;
+    private boolean pinned;
     private LinearLayout modes;
     Compact preview;
 
@@ -45,7 +48,7 @@ final class Dashboard {
         if (style) {
             header.addView(ui.key(R.drawable.ic_rotate_ccw, "Сбросить оформление", MUTED, CLEAR, 21, 48,
                     () -> new AlertDialog.Builder(a).setTitle("Вернуть исходный стиль?")
-                            .setMessage("Сбросятся цвета, фото, эффекты и порядок вкладок. Заметки и таймер останутся.")
+                            .setMessage("Сбросятся цвета, фото, эффекты, вкладки и блоки панели. Заметки и таймер останутся.")
                             .setPositiveButton("Сбросить", (d, i) -> {
                                 Shell.forgetPhoto(p);
                                 p.resetAppearance();
@@ -93,6 +96,28 @@ final class Dashboard {
         });
     }
 
+    // Keep one interactive instance while editing controls below the fold.
+    void bindPreview(FrameLayout page, ScrollView scroll) {
+        if (section != MainActivity.DESIGN) return;
+        pinnedStage = new FrameLayout(a);
+        pinnedStage.setBackgroundColor(0xfa101114);
+        ui.pad(pinnedStage, 0, 8);
+        pinnedStage.setVisibility(View.GONE);
+        page.addView(pinnedStage, ui.at(FILL, FIT, Gravity.TOP));
+        scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+            boolean next = y >= ((View) stage.getParent()).getBottom() - ui.dp(24);
+            if (next == pinned) return;
+            pinned = next;
+            pinnedStage.setVisibility(pinned ? View.VISIBLE : View.GONE);
+            attachPreview();
+        });
+    }
+
+    private void attachPreview() {
+        Ui.detach(preview.view);
+        (pinned ? pinnedStage : stage).addView(preview.view, ui.at(FIT, FIT, Gravity.CENTER));
+    }
+
     void updatePreview(boolean animate) {
         if (stage == null) return;
         Look look = new Look(p);
@@ -100,9 +125,15 @@ final class Dashboard {
                 stage.getWidth();
         int mode = a.scenario;
         if (section == MainActivity.DESIGN && (mode == Compact.MESSAGE || mode == Compact.TIMER)) mode = Compact.MUSIC;
-        preview = new Compact(ui, a.s, look, mode, null, Math.max(1, available - ui.dp(20)));
-        stage.removeAllViews();
-        stage.addView(preview.view, ui.at(FIT, FIT, Gravity.CENTER));
+        LensGeometry lens = null;
+        if (section == MainActivity.DESIGN && p.centered()) {
+            lens = CameraArea.read(a, a.getWindowManager(), a.getWindow().getDecorView())
+                    .lens(p.lensMode(), p.number(Prefs.LENS_Y, 0), p.number(Prefs.LENS_GAP, 32), look.scale);
+            if (lens.active && available < lens.gapPx + ui.dp(130)) lens = null;
+        }
+        if (preview != null) Ui.detach(preview.view);
+        preview = new Compact(ui, a.s, look, mode, null, Math.max(1, available - ui.dp(20)), lens);
+        attachPreview();
         ui.tap(preview.view, () -> a.openPanel(preview.tab()));
         if (animate && look.animate) {
             preview.view.setScaleX(.77f);

@@ -268,26 +268,51 @@ final class Editors {
                 return false;
             }
             p.set(key, Color.parseColor(hex.startsWith("#") ? hex : "#" + hex));
-            if (Prefs.BASE.equals(key)) p.set(Prefs.PHOTO, false);
+            if (Prefs.BASE.equals(key) && p.has(Prefs.PHOTO)) Shell.forgetPhoto(p);
             return true;
         });
     }
 
     void order() {
-        List<Integer> sequence = Panel.order(p);
+        reorder(false);
+    }
+
+    void widgets() { reorder(true); }
+
+    private void reorder(boolean widgets) {
+        List<Integer> sequence = widgets ? Widgets.order(p) : Panel.order(p);
+        Set<Integer> visible = Widgets.visible(p);
+        int first = widgets ? 0 : 1;
         LinearLayout list = base();
         Runnable fill = new Runnable() {
             @Override public void run() {
                 list.removeAllViews();
-                for (int i = 1; i < sequence.size(); i++) {
+                for (int i = first; i < sequence.size(); i++) {
                     int slot = i;
                     int id = sequence.get(i);
                     LinearLayout row = ui.row();
-                    row.addView(ui.icon(Panel.ICONS[id], LIME), ui.lp(20, 20));
-                    ui.space(row, 12);
-                    row.addView(ui.line(Panel.LABELS[id], 15, WHITE, true), ui.weight(FIT));
+                    if (widgets) {
+                        CheckBox check = new CheckBox(a);
+                        check.setChecked(visible.contains(id));
+                        check.setContentDescription(Widgets.LABELS[id]);
+                        check.setOnClickListener(v -> {
+                            if (check.isChecked()) visible.add(id);
+                            else if (visible.size() == 1) {
+                                check.setChecked(true);
+                                Ui.toast(a, "Оставьте хотя бы один блок");
+                            } else visible.remove(id);
+                        });
+                        row.addView(check, ui.lp(42, 46));
+                        TextView label = ui.text(Widgets.LABELS[id], 14, WHITE, true);
+                        ui.tap(label, check::performClick);
+                        row.addView(label, ui.weight(FIT));
+                    } else {
+                        row.addView(ui.icon(Panel.ICONS[id], LIME), ui.lp(20, 20));
+                        ui.space(row, 12);
+                        row.addView(ui.line(Panel.LABELS[id], 15, WHITE, true), ui.weight(FIT));
+                    }
                     for (int step : new int[]{-1, 1}) {
-                        boolean valid = i + step > 0 && i + step < sequence.size();
+                        boolean valid = i + step >= first && i + step < sequence.size();
                         ImageView move = ui.key(step == -1 ? R.drawable.ic_arrow_up : R.drawable.ic_arrow_down,
                                 step == -1 ? "Выше" : "Ниже", valid ? WHITE : LINE, CLEAR, 18, 44,
                                 () -> { Collections.swap(sequence, slot, slot + step); run(); });
@@ -299,7 +324,11 @@ final class Editors {
             }
         };
         fill.run();
-        dialog("Порядок вкладок", ui.scroll(list), "Сохранить", () -> {
+        dialog(widgets ? "Блоки главной панели" : "Порядок вкладок", ui.scroll(list), "Сохранить", () -> {
+            if (widgets) {
+                Widgets.save(p, sequence, visible);
+                return true;
+            }
             List<String> ids = new ArrayList<>();
             for (int i : sequence) ids.add(String.valueOf(i));
             p.set(Prefs.TABS, String.join(",", ids));

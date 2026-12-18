@@ -71,6 +71,7 @@ final class StylePage extends Options {
         link(group, R.drawable.ic_message_circle, "Приветствие", p.value(HINT).isEmpty() ?
                 "Строка над часами" : p.value(HINT), a.editors::greeting);
         link(group, R.drawable.ic_arrow_down_up, "Порядок вкладок", null, a.editors::order);
+        link(group, R.drawable.ic_house, "Блоки главной панели", "Выбор и порядок виджетов", a.editors::widgets);
         toggle(group, R.drawable.ic_clock, "Время рядом с треком", "Также во время отсчёта", SHOW_CLOCK);
         toggle(group, R.drawable.ic_battery, "Заряд рядом с часами", null, SHOW_BATTERY);
         toggle(group, R.drawable.ic_audio_lines, "Прогресс трека", null, PROGRESS);

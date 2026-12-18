@@ -60,8 +60,9 @@ final class Signals {
         if (unlocked()) for (Observer o : copy()) o.onAlert(a);
     }
 
+    /** A null key invalidates all notification actions when the listener disconnects. */
     void removed(String key) {
-        if (reply != null && reply.key.equals(key)) reply = null;
+        if (reply != null && (key == null || reply.key.equals(key))) reply = null;
         for (Observer o : copy()) o.onRemoved(key);
     }
 

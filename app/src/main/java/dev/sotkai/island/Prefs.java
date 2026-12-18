@@ -20,6 +20,7 @@ final class Prefs {
             LEFT = "sideLeft", SHOW_CLOCK = "showClock", PROGRESS = "progress";
     static final String HIDE_STATUS_BAR = "hideStatusBar", LENS = "lensMode",
             LENS_Y = "lensOffsetY", LENS_GAP = "lensGap";
+    static final String HOME_WIDGETS = "homeWidgets", HOME_VISIBLE = "homeVisible";
     final SharedPreferences data;
     final Context app;
 
@@ -75,7 +76,8 @@ final class Prefs {
     void resetAppearance() {
         SharedPreferences.Editor editor = data.edit();
         for (String key : new String[] {VISUAL, BORDER, SHADOW, THEME, PHOTO, RADIUS, SCALE,
-                OPACITY, FONT, ACCENT, BASE, HINT, SPEED, TABS, PROGRESS, SHOW_CLOCK, SHOW_BATTERY}) {
+                OPACITY, FONT, ACCENT, BASE, HINT, SPEED, TABS, PROGRESS, SHOW_CLOCK, SHOW_BATTERY,
+                HOME_WIDGETS, HOME_VISIBLE}) {
             editor.remove(key);
         }
         editor.apply();

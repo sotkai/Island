@@ -31,6 +31,26 @@ final class HomePage {
     }
 
     void render() {
+        java.util.Set<Integer> visible = Widgets.visible(panel.p);
+        int previous = -1;
+        for (int widget : Widgets.order(panel.p)) {
+            if (!visible.contains(widget)) continue;
+            if (previous >= 0) ui.space(body, previous == Widgets.TIME ? 16 : 12);
+            switch (widget) {
+                case Widgets.TIME -> header();
+                case Widgets.APP -> currentApp();
+                case Widgets.PLAYER -> {
+                    if (s.player.present() && panel.p.has(Prefs.MUSIC)) media(s.player);
+                    else empty();
+                }
+                case Widgets.QUICK -> actions();
+                default -> { }
+            }
+            previous = widget;
+        }
+    }
+
+    private void header() {
         String greeting = panel.p.value(Prefs.HINT);
         if (!greeting.trim().isEmpty()) {
             body.addView(ui.line(greeting, 13, look.sub, true));
@@ -76,11 +96,41 @@ final class HomePage {
         ui.tap(right, () -> panel.host.action(Panel.WEATHER, 0));
         header.addView(right, ui.lp(weather ? 118 : 103, FIT));
         body.addView(header, ui.lp(FILL, FIT));
-        ui.space(body, 16);
-        if (s.player.present() && panel.p.has(Prefs.MUSIC)) media(s.player);
-        else empty();
-        ui.space(body, 12);
+    }
 
+    private void currentApp() {
+        if (!Access.usage(ui.c)) {
+            body.addView(panel.secondary("Подключить статистику",
+                    () -> panel.host.action(Panel.PERMISSION, Access.USAGE)), ui.lp(FILL, FIT));
+            return;
+        }
+        LinearLayout row = ui.row();
+        ui.click(row, look.card, 16, () -> panel.page(Panel.USAGE));
+        ui.pad(row, 12, 11);
+        ImageView icon = ui.icon(R.drawable.ic_grid_2x2, look.accent);
+        row.addView(icon, ui.lp(32, 32));
+        ui.space(row, 10);
+        TextView title = ui.line("Текущее приложение", 14, look.ink, true);
+        row.addView(title, ui.weight(FIT));
+        ui.space(row, 8);
+        TextView time = ui.line("…", 13, look.sub, false);
+        row.addView(time);
+        body.addView(row, ui.lp(FILL, FIT));
+        Apps.today(ui.c, summary -> {
+            if (!row.isAttachedToWindow()) return;
+            Apps.Entry current = summary.foreground;
+            if (current != null) {
+                title.setText(current.name);
+                if (current.icon != null) {
+                    icon.clearColorFilter();
+                    icon.setImageDrawable(current.icon);
+                }
+            }
+            time.setText(current == null ? "—" : TimeText.duration(current.millis));
+        });
+    }
+
+    private void actions() {
         LinearLayout quick = ui.row();
         TimerState t = s.timers.read(Timers.TIMER);
         TextView start = panel.secondary("Таймер", () -> {
@@ -112,7 +162,10 @@ final class HomePage {
                 android.content.Intent intent = android.content.Intent.makeMainSelectorActivity(
                         android.content.Intent.ACTION_MAIN, android.content.Intent.CATEGORY_APP_MUSIC);
                 if (!Access.launch(ui.c, intent)) panel.page(Panel.APPS);
-            } else panel.host.action(Panel.PERMISSION, Access.MEDIA);
+            } else {
+                panel.p.set(Prefs.MUSIC, true);
+                panel.host.action(Panel.PERMISSION, Access.MEDIA);
+            }
         });
         ui.pad(box, 13, 15);
         ImageView symbol = ui.icon(R.drawable.ic_music_2, look.accent);

@@ -268,7 +268,11 @@ public final class IslandService extends Service implements Signals.Observer, Pa
     }
 
     @Override public void onRemoved(String key) {
-        if (alert != null && key.equals(alert.key)) dismissAlert();
+        if (alert == null || alert.key == null || (key != null && !key.equals(alert.key))) return;
+        alert = null;
+        main.removeCallbacks(dismiss);
+        // A replacement may arrive in this same callback. Avoid collapsing between cards.
+        onData();
     }
 
     private void dismissAlert() {

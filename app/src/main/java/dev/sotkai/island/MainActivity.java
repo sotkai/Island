@@ -217,6 +217,7 @@ public final class MainActivity extends Activity implements Panel.Host, Signals.
         scroll = ui.scroll(dashboard.build());
         page.removeAllViews();
         page.addView(scroll, ui.at(FILL, FILL, Gravity.TOP));
+        dashboard.bindPreview(page, scroll);
         int y = offsets[section];
         ScrollView current = scroll;
         current.post(() -> current.scrollTo(0, y));
@@ -278,7 +279,6 @@ public final class MainActivity extends Activity implements Panel.Host, Signals.
 
     void permission(int type) {
         if (type < 1 || type > Access.NOTIFY) return;
-        if (type == Access.MEDIA && !p.has(Prefs.MUSIC)) p.set(Prefs.MUSIC, true);
         if (type == Access.MEDIA && Access.listener(this)) {
             s.player.connect(p.has(Prefs.MUSIC));
             rebuild();

@@ -4,7 +4,6 @@ import android.app.Notification;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
 import android.os.Bundle;
-import android.os.SystemClock;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
@@ -12,9 +11,6 @@ import android.text.TextUtils;
 import java.util.Locale;
 
 public final class IslandListener extends NotificationListenerService {
-    private long lastTime;
-    private String lastKey;
-
     @Override public void onListenerConnected() {
         Signals signals = Signals.get(this);
         if (signals.isObserved()) signals.player.connect(signals.prefs.has(Prefs.MUSIC));
@@ -23,7 +19,9 @@ public final class IslandListener extends NotificationListenerService {
 
     @Override public void onListenerDisconnected() {
         Signals signals = Signals.get(this);
-        signals.reply = null;
+        signals.removed(null);
+        signals.download = -1;
+        signals.downloadKey = null;
         signals.player.disconnect();
         signals.changed();
     }
@@ -33,16 +31,16 @@ public final class IslandListener extends NotificationListenerService {
         Signals s = Signals.get(this);
         Prefs p = s.prefs;
         // A messaging app can reuse a key with an updated action. Never keep the old reply.
-        if (s.reply != null && s.reply.key.equals(sbn.getKey())) s.removed(sbn.getKey());
+        s.removed(sbn.getKey());
         if (!p.has(Prefs.ON) || !s.isObserved() || !s.unlocked()
                 || s.activityVisible || s.capturing || s.editing || s.replying) return;
         Notification n = sbn.getNotification();
-        if (n == null || n.extras == null || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
+        if (n == null || n.extras == null || n.visibility == Notification.VISIBILITY_SECRET
+                || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
         if (p.list(Prefs.MUTED).contains(sbn.getPackageName())) return;
         try {
             if (p.has(Prefs.DOWNLOADS) && progress(s, sbn, n)) return;
-            if (!p.has(Prefs.MESSAGES) || n.visibility == Notification.VISIBILITY_SECRET
-                    || Access.quiet(this)) return;
+            if (!p.has(Prefs.MESSAGES) || Access.quiet(this)) return;
             boolean call = Notification.CATEGORY_CALL.equals(n.category);
             String pkg = sbn.getPackageName().toLowerCase(Locale.ROOT);
             boolean conversation = Notification.CATEGORY_MESSAGE.equals(n.category)
@@ -54,10 +52,6 @@ public final class IslandListener extends NotificationListenerService {
                     && ((android.os.Build.VERSION.SDK_INT >= 28 && r.isSuspended()) || r.getImportance() < android.app.NotificationManager.IMPORTANCE_DEFAULT)) {
                 return;
             }
-            long now = SystemClock.elapsedRealtime();
-            if (sbn.getKey().equals(lastKey) && now - lastTime < 1200) return;
-            lastKey = sbn.getKey();
-            lastTime = now;
             String source = Access.label(this, sbn.getPackageName());
             boolean show = p.has(Prefs.PREVIEWS);
             String title = show ? plain(n.extras, Notification.EXTRA_TITLE, source) : source;

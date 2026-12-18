@@ -90,7 +90,7 @@ public final class ReplyActivity extends Activity implements Signals.Observer {
     }
 
     @Override public void onRemoved(String key) {
-        if (session != null && session.key.equals(key)) finish();
+        if (session != null && (key == null || session.key.equals(key))) finish();
     }
 
     @Override protected void onStop() {

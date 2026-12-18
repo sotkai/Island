@@ -147,8 +147,33 @@ public class CameraIntegrationTest {
         }
     }
 
+    @Test public void testStatusBarPreferenceAfterRecreate() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Prefs prefs = new Prefs(context);
+        boolean hadValue = prefs.data.contains(Prefs.HIDE_STATUS_BAR);
+        boolean old = prefs.has(Prefs.HIDE_STATUS_BAR);
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            for (boolean hidden : new boolean[]{false, true}) {
+                prefs.set(Prefs.HIDE_STATUS_BAR, hidden);
+                scenario.recreate();
+                awaitStatusBar(scenario, !hidden);
+                scenario.onActivity(a -> {
+                    WindowInsets insets = a.getWindow().getDecorView().getRootWindowInsets();
+                    assertTrue(insets.isVisible(WindowInsets.Type.navigationBars()));
+                });
+            }
+        } finally {
+            if (hadValue) prefs.set(Prefs.HIDE_STATUS_BAR, old);
+            else prefs.data.edit().remove(Prefs.HIDE_STATUS_BAR).apply();
+        }
+    }
+
     private void assertStatusBar(ActivityScenario<MainActivity> scenario, boolean visible) {
         scenario.onActivity(a -> StatusBars.configure(a.getWindow(), !visible));
+        awaitStatusBar(scenario, visible);
+    }
+
+    private void awaitStatusBar(ActivityScenario<MainActivity> scenario, boolean visible) {
         long deadline = SystemClock.uptimeMillis() + 8000;
         AtomicBoolean applied = new AtomicBoolean(false);
         do {
