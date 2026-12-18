@@ -18,6 +18,7 @@ final class Prefs {
             DOWNLOADS = "downloads", AUTO_COLLAPSE = "collapse", SOUND = "sound",
             HIDE_APPS = "hideApps", HIDE_GAMES = "hideGames", NOTES = "notes",
             LEFT = "sideLeft", SHOW_CLOCK = "showClock", PROGRESS = "progress";
+    static final String GLOBAL_BAR = "globalBars";
     static final String HIDE_STATUS_BAR = "hideStatusBar", LENS = "lensMode",
             LENS_Y = "lensOffsetY", LENS_GAP = "lensGap";
     static final String HOME_WIDGETS = "homeWidgets", HOME_VISIBLE = "homeVisible";
@@ -55,10 +56,12 @@ final class Prefs {
     }
 
     // A centered fallback on the S26 Ultra also works when One UI withholds cutout bounds.
+    static int defaultLensMode() {
+        return LensGeometry.defaultMode(Build.MANUFACTURER, Build.MODEL);
+    }
+
     int lensMode() {
-        boolean ultra = "samsung".equalsIgnoreCase(Build.MANUFACTURER)
-                && Build.MODEL.startsWith("SM-S948");
-        return Look.clamp(number(LENS, ultra ? 2 : 1), 0, 2);
+        return Look.clamp(number(LENS, defaultLensMode()), 0, 2);
     }
 
     void calibrate(int mode, int offsetDp, int gapDp) {

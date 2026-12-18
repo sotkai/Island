@@ -241,7 +241,7 @@ final class LensSetup {
     }
 
     private void reset() {
-        mode = 1;
+        mode = Prefs.defaultLensMode();
         gapDp = 32;
         offsetDp = 0;
         buildControls();

@@ -4,6 +4,24 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class LensGeometryTest {
+    @Test public void ultraKeepsManualCenterAfterResetEvenWithoutCutoutMetrics() {
+        for (String model : new String[]{"SM-S948B", "SM-S948U1", "SM-S948N", "SM-S9480"}) {
+            int mode = LensGeometry.defaultMode("samsung", model);
+            assertEquals(2, mode);
+            LensGeometry g = LensGeometry.compute(1440, 3120, 0, 108, 1440,
+                    108, null, mode, 0, 32, 3, 1);
+            assertTrue(g.active);
+            assertEquals(720, g.centerX);
+            assertEquals(96, g.gapPx);
+        }
+    }
+
+    @Test public void otherModelsStillUseAutomaticCutoutDetection() {
+        assertEquals(1, LensGeometry.defaultMode("Samsung", "SM-S938U"));
+        assertEquals(1, LensGeometry.defaultMode("other", "SM-S948B"));
+        assertEquals(1, LensGeometry.defaultMode(null, null));
+    }
+
     private static final float D_420 = 420f / 160f;
     private static final float D_440 = 440f / 160f;
     private static final float D_480 = 480f / 160f;
@@ -231,6 +249,44 @@ public class LensGeometryTest {
                 new LensGeometry.Cutout(left, 0, left + punchPx, 100), 1, 0, 36, D_440, 1.35f);
         assertEquals(Math.round(36 * D_440 * 1.35f), scaled.pillHeight);
         assertTrue(scaled.pillHeight > g.pillHeight);
+    }
+
+    @Test public void reducedScaleAlsoShrinksTheTransparentTouchArea() {
+        LensGeometry small = LensGeometry.compute(480, 1040, 0, 30, 480, 30,
+                null, 2, 0, 32, 1.25f, .8f);
+        LensGeometry normal = LensGeometry.compute(480, 1040, 0, 30, 480, 30,
+                null, 2, 0, 32, 1.25f, 1f);
+        assertEquals(36, small.pillHeight);
+        assertEquals(45, normal.pillHeight);
+        assertEquals(45, small.touchHeight(small.pillHeight, 30, 1.25f, .8f));
+        assertEquals(60, normal.touchHeight(normal.pillHeight, 30, 1.25f, 1f));
+        assertEquals(normal.gapPx, small.gapPx);
+        assertEquals(normal.safeTop, small.safeTop);
+    }
+
+    @Test public void cameraAndReachableStripAreProtectedThroughoutTheSliderRange() {
+        for (float density : new float[]{1.25f, D_420, D_440, D_480, D_560}) {
+            int bar = Math.round(36 * density);
+            int radius = Math.round(10 * density);
+            int lastHeight = 0;
+            int lastTouch = 0;
+            for (int size = 80; size <= 135; size++) {
+                float scale = size / 100f;
+                LensGeometry g = LensGeometry.compute(1440, 3120, 0, bar, 1440, bar,
+                        new LensGeometry.Cutout(720 - radius, 0, 720 + radius, bar),
+                        2, 0, 32, density, scale);
+                assertTrue(g.active);
+                int touch = g.touchHeight(g.pillHeight, bar, density, scale);
+                assertTrue(g.gapPx >= 2 * radius + Math.round(6 * density));
+                assertTrue(touch >= g.pillHeight);
+                assertTrue(touch + g.anchorY() - bar >= Math.round(12 * density));
+                assertTrue(g.pillHeight >= lastHeight);
+                assertTrue(touch >= lastTouch);
+                if (size >= 100) assertTrue(touch >= Math.round(48 * density));
+                lastHeight = g.pillHeight;
+                lastTouch = touch;
+            }
+        }
     }
 
     @Test

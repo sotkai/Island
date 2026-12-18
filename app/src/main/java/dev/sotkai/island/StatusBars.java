@@ -76,7 +76,7 @@ final class StatusBars {
 
     static void systemGuide(Activity activity) {
         new AlertDialog.Builder(activity).setTitle("Значки строки состояния")
-                .setMessage("Внутри Island верхнюю строку можно скрыть целиком. На рабочем столе и в других приложениях ею управляет Android.\n\n"
+                .setMessage("Для одновременного скрытия часов и значков есть пункт «Скрывать значки везде». Для отдельных индикаторов можно использовать QuickStar без Shizuku.\n\n"
                         + "На Samsung откройте Good Lock → QuickStar. В разделе видимости индикаторов отключите ненужные значки. В настройках часов выберите скрытие, если такой пункт доступен.\n\n"
                         + "Набор опций зависит от версии One UI. QuickStar меняет значки, но не убирает саму системную панель.")
                 .setPositiveButton("QuickStar", (d, w) -> openSamsung(activity, QUICK_STAR))

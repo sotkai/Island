@@ -79,8 +79,7 @@ final class Signals {
     boolean capturing, editing;
     QuickReply reply;
     boolean replying;
-    int download = -1;
-    String downloadKey;
+    final DownloadProgress downloads = new DownloadProgress();
     private boolean audioReady;
 
     Signals(Context context) {
@@ -127,15 +126,17 @@ final class Signals {
         handler.removeCallbacks(notifyChange);
         audioReady = false;
         charge = -1;
-        download = -1;
-        downloadKey = null;
+        downloads.clear();
     }
 
     boolean isObserved() { return !observers.isEmpty(); }
 
     private final BroadcastReceiver broadcast = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) reply = null;
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                reply = null;
+                downloads.clear();
+            }
             if (Intent.ACTION_BATTERY_CHANGED.equals(intent.getAction())) {
                 int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
                 int next = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100 / Math.max(1, scale);

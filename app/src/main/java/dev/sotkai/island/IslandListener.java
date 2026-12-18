@@ -13,6 +13,8 @@ import java.util.Locale;
 public final class IslandListener extends NotificationListenerService {
     @Override public void onListenerConnected() {
         Signals signals = Signals.get(this);
+        // The new binding can have a different media authorization than the last one.
+        signals.player.disconnect();
         if (signals.isObserved()) signals.player.connect(signals.prefs.has(Prefs.MUSIC));
         signals.changed();
     }
@@ -20,8 +22,7 @@ public final class IslandListener extends NotificationListenerService {
     @Override public void onListenerDisconnected() {
         Signals signals = Signals.get(this);
         signals.removed(null);
-        signals.download = -1;
-        signals.downloadKey = null;
+        signals.downloads.clear();
         signals.player.disconnect();
         signals.changed();
     }
@@ -32,15 +33,24 @@ public final class IslandListener extends NotificationListenerService {
         Prefs p = s.prefs;
         // A messaging app can reuse a key with an updated action. Never keep the old reply.
         s.removed(sbn.getKey());
-        if (!p.has(Prefs.ON) || !s.isObserved() || !s.unlocked()
-                || s.activityVisible || s.capturing || s.editing || s.replying) return;
+        if (!p.has(Prefs.ON) || !s.isObserved() || !s.unlocked()) {
+            s.downloads.clear();
+            return;
+        }
         Notification n = sbn.getNotification();
         if (n == null || n.extras == null || n.visibility == Notification.VISIBILITY_SECRET
-                || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
-        if (p.list(Prefs.MUTED).contains(sbn.getPackageName())) return;
+                || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0
+                || p.list(Prefs.MUTED).contains(sbn.getPackageName())) {
+            removeProgress(s, sbn.getKey());
+            return;
+        }
+        boolean showCard = !(s.activityVisible || s.capturing || s.editing || s.replying);
         try {
-            if (p.has(Prefs.DOWNLOADS) && progress(s, sbn, n)) return;
-            if (!p.has(Prefs.MESSAGES) || Access.quiet(this)) return;
+            if (p.has(Prefs.DOWNLOADS) && progress(s, sbn, n, showCard)) return;
+            // Many downloaders replace their progress notification in place with a plain
+            // "complete" or "cancelled" notification without ever posting 100%.
+            removeProgress(s, sbn.getKey());
+            if (!showCard || !p.has(Prefs.MESSAGES) || Access.quiet(this)) return;
             boolean call = Notification.CATEGORY_CALL.equals(n.category);
             String pkg = sbn.getPackageName().toLowerCase(Locale.ROOT);
             boolean conversation = Notification.CATEGORY_MESSAGE.equals(n.category)
@@ -73,6 +83,7 @@ public final class IslandListener extends NotificationListenerService {
                     title, body, photo, n.contentIntent, sbn.getKey(), reply));
         } catch (RuntimeException ignored) {
             // An incompatible notification payload must not take down the overlay.
+            removeProgress(s, sbn.getKey());
         }
     }
 
@@ -83,32 +94,30 @@ public final class IslandListener extends NotificationListenerService {
                 .replace('\n', ' ').replace('\r', ' ');
     }
 
-    private boolean progress(Signals s, StatusBarNotification sbn, Notification notification) {
+    private boolean progress(Signals s, StatusBarNotification sbn, Notification notification, boolean showCard) {
         int max = notification.extras.getInt(Notification.EXTRA_PROGRESS_MAX);
-        if (max <= 0 || notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return false;
+        if (max <= 0 || notification.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)
+                || notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return false;
         int value = notification.extras.getInt(Notification.EXTRA_PROGRESS);
-        int percent = Look.clamp((int) (value * 100L / max), 0, 100);
-        if (percent == s.download && sbn.getKey().equals(s.downloadKey)) return true;
-        s.download = percent;
-        s.downloadKey = sbn.getKey();
-        if (percent >= 100) {
+        int before = s.downloads.percent();
+        if (s.downloads.update(sbn.getKey(), value, max) && showCard && !Access.quiet(this)) {
             s.send(new Signals.Alert(R.drawable.ic_download, "Загрузка завершена",
                     Access.label(this, sbn.getPackageName()), null, notification.contentIntent, null));
-            s.download = -1;
-            s.downloadKey = null;
         }
-        s.changed();
+        if (before != s.downloads.percent()) s.changed();
         return true;
+    }
+
+    private static void removeProgress(Signals s, String key) {
+        int before = s.downloads.percent();
+        s.downloads.remove(key);
+        if (before != s.downloads.percent()) s.changed();
     }
 
     @Override public void onNotificationRemoved(StatusBarNotification sbn) {
         if (sbn == null) return;
         Signals s = Signals.get(this);
-        if (sbn.getKey().equals(s.downloadKey)) {
-            s.download = -1;
-            s.downloadKey = null;
-            s.changed();
-        }
+        removeProgress(s, sbn.getKey());
         s.removed(sbn.getKey());
     }
 }

@@ -41,6 +41,9 @@ public final class MainActivity extends Activity implements Panel.Host, Signals.
     private int section;
     private boolean started, enableOnReturn;
     private Dashboard dashboard;
+    private final Runnable barChange = () -> {
+        if (started && section == SETTINGS && !isFinishing() && !isDestroyed()) rebuild();
+    };
     private final SharedPreferences.OnSharedPreferenceChangeListener prefsChanged = (prefs, key) -> {
         if (key == null || key.startsWith("timer.") || key.startsWith("watch.")
                 || key.equals(Prefs.NOTES) || key.equals(Prefs.ON) || key.equals(Weather.STAMP)) onData();
@@ -157,6 +160,7 @@ public final class MainActivity extends Activity implements Panel.Host, Signals.
         s.activityVisible = true;
         s.observe(this);
         p.data.registerOnSharedPreferenceChangeListener(prefsChanged);
+        IslandApp.bars(this).observe(barChange);
         s.changed();
     }
 
@@ -173,6 +177,7 @@ public final class MainActivity extends Activity implements Panel.Host, Signals.
             }
         }
         enableOnReturn = false;
+        IslandApp.bars(this).refresh();
         s.player.connect(p.has(Prefs.MUSIC));
         // Revoking exact-alarm access clears scheduled alarms and terminates the process.
         // Re-arm existing future alarms when the user next returns, also in inexact mode.
@@ -185,6 +190,7 @@ public final class MainActivity extends Activity implements Panel.Host, Signals.
 
     @Override protected void onStop() {
         started = false;
+        IslandApp.bars(this).forget(barChange);
         p.data.unregisterOnSharedPreferenceChangeListener(prefsChanged);
         s.activityVisible = false;
         s.release(this);

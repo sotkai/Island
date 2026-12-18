@@ -10,7 +10,10 @@ import android.service.quicksettings.TileService;
 
 public final class IslandTile extends TileService {
     static void update(Context c) {
-        requestListeningState(c, new ComponentName(c, IslandTile.class));
+        try { requestListeningState(c, new ComponentName(c, IslandTile.class)); }
+        catch (RuntimeException unavailable) {
+            // A missing or restarting System UI must not interrupt service startup or cleanup.
+        }
     }
 
     @Override public void onStartListening() {

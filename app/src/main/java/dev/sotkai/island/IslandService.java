@@ -34,9 +34,11 @@ public final class IslandService extends Service implements Signals.Observer, Pa
     private Panel.State state;
     private Signals.Alert alert;
     private boolean gone, pausedForApp, destroyed, dirty;
+    private int foregroundCheck;
     private final SharedPreferences.OnSharedPreferenceChangeListener changes = (prefs, key) -> {
         if (key == null) return;
         if (MUSIC.equals(key)) s.player.connect(p.has(MUSIC));
+        if (MUTED.equals(key) || (DOWNLOADS.equals(key) && !p.has(DOWNLOADS))) s.downloads.clear();
         if (LENS.equals(key) || LENS_GAP.equals(key) || LENS_Y.equals(key)) window.recomputeBounds();
         if (HIDE_GAMES.equals(key) || HIDE_APPS.equals(key)) checkForeground();
         onData();
@@ -59,6 +61,7 @@ public final class IslandService extends Service implements Signals.Observer, Pa
 
     static void disable(Context c) {
         new Prefs(c).set(ON, false);
+        IslandApp.bars(c).overlay(false);
         c.stopService(new Intent(c, IslandService.class));
         IslandTile.update(c);
         Signals.get(c).changed();
@@ -92,9 +95,11 @@ public final class IslandService extends Service implements Signals.Observer, Pa
             window = new OverlayWindow(context, p, this);
             p.data.registerOnSharedPreferenceChangeListener(changes);
             s.observe(this);
-            checkForeground();
         }
+        // Also recheck after the user returns from the usage access settings.
+        checkForeground();
         render(false);
+        if (p.has(ON)) IslandApp.bars(this).overlay(true);
         return START_STICKY;
     }
 
@@ -240,8 +245,12 @@ public final class IslandService extends Service implements Signals.Observer, Pa
     private void checkForeground() {
         main.removeCallbacks(inspect);
         if (destroyed) return;
+        int generation = ++foregroundCheck;
         if ((!p.has(HIDE_GAMES) && p.list(HIDE_APPS).isEmpty()) || !Access.usage(this)) {
-            pausedForApp = false;
+            if (pausedForApp) {
+                pausedForApp = false;
+                onData();
+            }
             return;
         }
         if (!s.unlocked() || s.activityVisible) {
@@ -249,7 +258,7 @@ public final class IslandService extends Service implements Signals.Observer, Pa
             return;
         }
         Apps.hideForApp(p, hide -> {
-            if (destroyed) return;
+            if (destroyed || generation != foregroundCheck) return;
             if (pausedForApp != hide) {
                 pausedForApp = hide;
                 onData();
@@ -336,6 +345,7 @@ public final class IslandService extends Service implements Signals.Observer, Pa
 
     @Override public void failure() {
         if (destroyed) return;
+        IslandApp.bars(this).overlay(false);
         new Prefs(this).set(ON, false);
         IslandTile.update(this);
         Signals.get(this).changed();
@@ -367,16 +377,20 @@ public final class IslandService extends Service implements Signals.Observer, Pa
         super.onConfigurationChanged(config);
         if (window != null) {
             window.recomputeBounds();
-            onData();
+            render(false);
         }
     }
 
     @Override public void onDestroy() {
         destroyed = true;
+        IslandApp.bars(this).overlay(false);
         main.removeCallbacksAndMessages(null);
         if (window != null) window.remove();
         if (p != null) p.data.unregisterOnSharedPreferenceChangeListener(changes);
-        if (s != null) s.release(this);
+        if (s != null) {
+            s.downloads.clear();
+            s.release(this);
+        }
         stopForeground(STOP_FOREGROUND_REMOVE);
         super.onDestroy();
     }

@@ -136,12 +136,13 @@ final class Compact {
                 width = Math.min(maxWidth, ui.dp(Math.round(303 * look.scale)));
             }
             default -> {
-                if (s.download >= 0 && p.has(Prefs.DOWNLOADS)) {
+                int percent = s.downloads.percent();
+                if (percent >= 0 && p.has(Prefs.DOWNLOADS)) {
                     Dial d = new Dial(ui.c, look.accent, look.stroke, 2);
-                    d.setProgress(s.download / 100f);
+                    d.setProgress(percent / 100f);
                     row.addView(d, ui.lp(16, 16));
                     ui.space(row, 7);
-                    row.addView(ui.line(s.download + "%", 12, look.accent, true));
+                    row.addView(ui.line(percent + "%", 12, look.accent, true));
                     divider(row);
                 } else if (Access.quiet(ui.c)) {
                     row.addView(ui.icon(R.drawable.ic_moon, look.accent), ui.lp(15, 15));
@@ -206,12 +207,13 @@ final class Compact {
             }
             default -> {
                 addClock(left, 15);
-                if (s.download >= 0 && p.has(Prefs.DOWNLOADS)) {
+                int percent = s.downloads.percent();
+                if (percent >= 0 && p.has(Prefs.DOWNLOADS)) {
                     Dial progress = new Dial(ui.c, look.accent, look.stroke, 1.6f);
-                    progress.setProgress(s.download / 100f);
+                    progress.setProgress(percent / 100f);
                     right.addView(progress, ui.lp(14, 14));
                     ui.space(right, 4);
-                    right.addView(ui.line(s.download + "%", 11 * scale, look.ink, true));
+                    right.addView(ui.line(percent + "%", 11 * scale, look.ink, true));
                 } else if (p.has(Prefs.SHOW_BATTERY) && s.charge >= 0) {
                     int bat = Math.round(18 * scale);
                     right.addView(ui.icon(s.plugged ? R.drawable.ic_battery_charging :

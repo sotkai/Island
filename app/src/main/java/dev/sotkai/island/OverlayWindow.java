@@ -37,6 +37,7 @@ final class OverlayWindow extends FrameLayout {
     private CameraArea camera;
     private LensGeometry lens;
     private boolean systemAdjusted;
+    private float scale;
     private int margin, startX, startY;
     private float downX, downY;
     private boolean moving, expanded, docked, immersive, attached, holding;
@@ -82,6 +83,7 @@ final class OverlayWindow extends FrameLayout {
     }
 
     void recomputeBounds() {
+        cancelGesture();
         camera = CameraArea.read(getContext(), windows, null);
         safe = camera.safe;
         systemAdjusted = false;
@@ -98,12 +100,21 @@ final class OverlayWindow extends FrameLayout {
     boolean fullscreen() { return immersive; }
     boolean busy() { return holding; }
 
-    void visible(boolean show) {
-        if (!show) {
-            moving = false;
-            holding = false;
-            if (child != null) child.setPressed(false);
+    // A rotation or a hidden overlay can end an input stream without an ACTION_UP.
+    private void cancelGesture() {
+        if (holding && expanded && child != null) {
+            long now = android.os.SystemClock.uptimeMillis();
+            MotionEvent end = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+            try { super.dispatchTouchEvent(end); }
+            finally { end.recycle(); }
         }
+        holding = false;
+        moving = false;
+        if (child != null) child.setPressed(false);
+    }
+
+    void visible(boolean show) {
+        if (!show) cancelGesture();
         setVisibility(show ? VISIBLE : INVISIBLE);
         if (!attached) return;
         int flags = params.flags;
@@ -124,6 +135,7 @@ final class OverlayWindow extends FrameLayout {
         expanded = big;
         docked = edge;
         lens = placement;
+        scale = look.scale;
         margin = edge || lens != null ? 0 : ui.dp(6);
         LensGeometry reserved = lens == null && !edge ? lens(look) : null;
         safe = reserved == null ? camera.safe : new Placement(camera.safe.left,
@@ -162,9 +174,7 @@ final class OverlayWindow extends FrameLayout {
         if (lens != null) {
             params.x = lens.anchorX(params.width);
             params.y = lens.anchorY();
-            // The OS owns touches inside its status bar. Keep a small hit area below it.
-            params.height = Math.max(params.height, Math.max(ui.dp(48),
-                    camera.statusHeight - params.y + ui.dp(18)));
+            params.height = lens.touchHeight(params.height, camera.statusHeight, ui.density, scale);
         } else {
             params.x = safe.x(p.number(Prefs.X, 500), params.width);
             params.y = safe.y(p.number(Prefs.Y, 0), params.height);
@@ -198,6 +208,7 @@ final class OverlayWindow extends FrameLayout {
     }
 
     void remove() {
+        cancelGesture();
         if (child != null) child.animate().cancel();
         if (attached) {
             try { windows.removeViewImmediate(this); } catch (IllegalArgumentException ignored) { }
@@ -213,6 +224,7 @@ final class OverlayWindow extends FrameLayout {
             events.outside();
             return false;
         }
+        if (action != MotionEvent.ACTION_DOWN && !holding) return false;
         if (action == MotionEvent.ACTION_DOWN) {
             holding = true;
             events.touched(true);

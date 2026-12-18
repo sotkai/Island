@@ -48,12 +48,33 @@ final class LensGeometry {
         this.topPx = topPx;
     }
 
+    static int defaultMode(String manufacturer, String model) {
+        return "samsung".equalsIgnoreCase(manufacturer) && model != null
+                && model.startsWith("SM-S948") ? 2 : 1;
+    }
+
+    // The Size slider runs from 80% to 135%. Interpolate continuously up to 100%
+    // so a single slider step cannot abruptly cover another app's toolbar.
+    private static float reduction(float scale) {
+        return Math.max(0f, Math.min(1f, (1f - scale) * 5f));
+    }
+
+    int touchHeight(int measuredHeight, int statusHeight, float density, float scale) {
+        float smaller = reduction(scale);
+        int minHeight = Math.round((48 - 12 * smaller) * density);
+        // Android owns gestures in the status area. Always leave a reachable strip below.
+        int belowBar = Math.round((18 - 6 * smaller) * density);
+        return Math.max(measuredHeight, Math.max(minHeight, statusHeight - anchorY() + belowBar));
+    }
+
     static LensGeometry compute(int width, int height, int safeLeft, int safeTop,
                                int safeRight, int statusHeight, Cutout cutout,
                                int mode, int offsetYdp, int gapDp,
                                float density, float scale) {
+        int normal = Math.min(statusHeight + Math.round(10 * density), Math.round(48 * density));
+        int small = Math.min(normal, Math.max(Math.round(24 * density), statusHeight + Math.round(4 * density)));
         int pillHeight = Math.max(Math.round(36 * scale * density),
-                Math.min(statusHeight + Math.round(10 * density), Math.round(48 * density)));
+                Math.round(normal - (normal - small) * reduction(scale)));
         int middle = width / 2;
         int top = Math.max(safeTop, cutout == null ? 0 : cutout.bottom);
         LensGeometry fallback = new LensGeometry(false, middle, top, 0, pillHeight, top,

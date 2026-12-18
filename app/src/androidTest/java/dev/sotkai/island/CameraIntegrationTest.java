@@ -125,11 +125,23 @@ public class CameraIntegrationTest {
         CameraArea area = CameraArea.fromInsets(bounds, insets, density);
 
         int[] scenarios = {Compact.CLOCK, Compact.TIMER, Compact.MUSIC};
-        float[] scales = {0.9f, 1.0f, 1.15f};
+        int[] scales = {80, 90, 100, 115, 135};
 
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
-            for (int scenario : scenarios) {
-                for (float scale : scales) verifyNoGapOverlap(context, area, scenario, scale);
+            Prefs prefs = new Prefs(context);
+            boolean hadSize = prefs.data.contains(Prefs.SCALE);
+            int size = prefs.number(Prefs.SCALE, 100);
+            try {
+                for (int percent : scales) {
+                    // Use the same scale for the measured views and the camera geometry.
+                    prefs.set(Prefs.SCALE, percent);
+                    for (int scenario : scenarios) {
+                        verifyNoGapOverlap(context, area, scenario, percent / 100f);
+                    }
+                }
+            } finally {
+                if (hadSize) prefs.set(Prefs.SCALE, size);
+                else prefs.data.edit().remove(Prefs.SCALE).apply();
             }
         });
     }
@@ -196,7 +208,9 @@ public class CameraIntegrationTest {
         LensGeometry geometry = area.lens(1, 0, 24, scale);
 
         assertTrue(geometry.active);
-        Compact shell = new Compact(ui, s, new Look(s.prefs), scenario, null, area.safe.width(), geometry);
+        Look style = new Look(s.prefs);
+        assertEquals(scale, style.scale, 0.001f);
+        Compact shell = new Compact(ui, s, style, scenario, null, area.safe.width(), geometry);
         View pill = shell.view;
         pill.measure(View.MeasureSpec.makeMeasureSpec(area.safe.width(), View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));

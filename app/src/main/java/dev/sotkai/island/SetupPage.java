@@ -33,13 +33,17 @@ final class SetupPage extends Options {
         };
         if (p.lensMode() != 0 && !p.centered()) placement = "Остров сдвинут · вернуть к камере";
         link(screen, R.drawable.ic_island, "Примерить остров", placement, () -> LensSetup.open(a));
-        toggle(screen, R.drawable.ic_eye_off, "Скрывать строку состояния",
-                "Внутри Island. Проведите сверху вниз, чтобы увидеть её.", p.has(HIDE_STATUS_BAR), () -> {
+        GlobalBars bars = IslandApp.bars(a);
+        toggle(screen, R.drawable.ic_eye_off, "Скрывать значки везде",
+                BarSettings.description(bars), bars.state() == BarPolicy.State.ACTIVE,
+                () -> BarSettings.open(a, bars));
+        toggle(screen, R.drawable.ic_expand, "Полный экран в Island",
+                "Скрывает верхнюю строку. Свайп вниз временно вернёт её.", p.has(HIDE_STATUS_BAR), () -> {
                     p.set(HIDE_STATUS_BAR, !p.has(HIDE_STATUS_BAR));
                     StatusBars.configure(a.getWindow(), p.has(HIDE_STATUS_BAR));
                     a.rebuild();
                 });
-        link(screen, R.drawable.ic_sliders_horizontal, "Значки в других приложениях",
+        link(screen, R.drawable.ic_sliders_horizontal, "Настроить отдельные значки",
                 "Samsung · Good Lock и QuickStar", () -> StatusBars.systemGuide(a));
         page.heading("Положение");
         int x = p.number(X, 500), y = p.number(Y, 0);
@@ -108,7 +112,7 @@ final class SetupPage extends Options {
                 "Выбрать город · Open-Meteo" : p.value(Weather.LABEL) + (Weather.fresh(p) ?
                 " · " + Weather.reading(p) : " · обновить"), a.editors::weather);
         link(misc, R.drawable.ic_shield, "Приватность", null, this::privacy);
-        link(misc, R.drawable.ic_info, "Об Island", "Версия 1.0.0", this::about);
+        link(misc, R.drawable.ic_info, "Об Island", "Версия " + BuildConfig.VERSION_NAME, this::about);
         ui.space(body, 15);
         TextView foot = ui.line("Island для Android", 13, QUIET, true);
         foot.setGravity(Gravity.CENTER);
@@ -135,7 +139,7 @@ final class SetupPage extends Options {
             }
             p.set(key, !p.has(key));
             if (key.equals(MUSIC)) a.s.player.connect(p.has(key));
-            if (key.equals(DOWNLOADS) && !p.has(key)) a.s.download = -1;
+            if (key.equals(DOWNLOADS) && !p.has(key)) a.s.downloads.clear();
             a.rebuild();
         });
     }
@@ -176,9 +180,9 @@ final class SetupPage extends Options {
     }
 
     private void about() {
-        new AlertDialog.Builder(a).setTitle("Island 1.0.0").setMessage(
+        new AlertDialog.Builder(a).setTitle("Island " + BuildConfig.VERSION_NAME).setMessage(
                 "Самостоятельная Android-версия по мотивам Top Island для Windows.\n\n"
-                        + "Шрифт Manrope · SIL OFL 1.1\nИконки Lucide · ISC и MIT\nПогода · Open-Meteo, CC BY 4.0")
+                        + "Шрифт Manrope · SIL OFL 1.1\nИконки Lucide · ISC и MIT\nShizuku API · MIT\nПогода · Open-Meteo, CC BY 4.0")
                 .setPositiveButton("Готово", null)
                 .setNeutralButton("Погода", (d, i) -> Access.launch(a,
                         new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://open-meteo.com/"))))
@@ -187,7 +191,7 @@ final class SetupPage extends Options {
 
     private void licenses() {
         StringBuilder text = new StringBuilder();
-        for (String file : new String[]{"Lucide", "Manrope"}) {
+        for (String file : new String[]{"Lucide", "Manrope", "Shizuku"}) {
             try (java.io.BufferedReader input = new java.io.BufferedReader(new java.io.InputStreamReader(
                     a.getAssets().open("licenses/" + file + ".txt"), java.nio.charset.StandardCharsets.UTF_8))) {
                 String line;
