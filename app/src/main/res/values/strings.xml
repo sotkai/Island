@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Island</string>
+    <string name="listener">Island · музыка и уведомления</string>
+    <string name="lens_below">Остров останется под строкой состояния. Его положение можно менять в настройках.</string>
+    <string name="lens_portrait">Откройте Island на весь экран в портретном режиме, чтобы примерить остров к камере.</string>
+    <string name="lens_preview">%1$s Коснитесь капсулы вверху, чтобы примерить плеер и таймер.</string>
+    <string name="slider_amount">%1$d%2$s</string>
+    <string name="daily_total">За экраном · %1$s</string>
+</resources>
