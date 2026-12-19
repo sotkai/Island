@@ -23,6 +23,7 @@ public final class IslandListener extends NotificationListenerService {
         Signals signals = Signals.get(this);
         signals.removed(null);
         signals.downloads.clear();
+        signals.route.clear();
         signals.player.disconnect();
         signals.changed();
     }
@@ -35,17 +36,20 @@ public final class IslandListener extends NotificationListenerService {
         s.removed(sbn.getKey());
         if (!p.has(Prefs.ON) || !s.isObserved() || !s.unlocked()) {
             s.downloads.clear();
+            s.route.clear();
             return;
         }
         Notification n = sbn.getNotification();
         if (n == null || n.extras == null || n.visibility == Notification.VISIBILITY_SECRET
                 || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0
                 || p.list(Prefs.MUTED).contains(sbn.getPackageName())) {
+            if (s.route.remove(sbn.getKey())) s.changed();
             removeProgress(s, sbn.getKey());
             return;
         }
         boolean showCard = !(s.activityVisible || s.capturing || s.editing || s.replying);
         try {
+            if (p.has(Prefs.ROUTE) && s.route.update(sbn)) s.changed();
             if (p.has(Prefs.DOWNLOADS) && progress(s, sbn, n, showCard)) return;
             // Many downloaders replace their progress notification in place with a plain
             // "complete" or "cancelled" notification without ever posting 100%.
@@ -117,6 +121,7 @@ public final class IslandListener extends NotificationListenerService {
     @Override public void onNotificationRemoved(StatusBarNotification sbn) {
         if (sbn == null) return;
         Signals s = Signals.get(this);
+        if (s.route.remove(sbn.getKey())) s.changed();
         removeProgress(s, sbn.getKey());
         s.removed(sbn.getKey());
     }

@@ -9,6 +9,7 @@ final class LensGeometry {
     final int pillHeight;
     final int safeTop;
     final int maxWingPx;
+    final int sensorSpan;
 
     private final int safeLeft;
     private final int safeRight;
@@ -35,7 +36,8 @@ final class LensGeometry {
 
     private LensGeometry(boolean active, int centerX, int centerY, int gapPx,
                         int pillHeight, int safeTop, int maxWingPx,
-                        int safeLeft, int safeRight, int topPx) {
+                        int safeLeft, int safeRight, int topPx, int sensorSpan) {
+        this.sensorSpan = sensorSpan;
         this.active = active;
         this.centerX = centerX;
         this.centerY = centerY;
@@ -78,12 +80,13 @@ final class LensGeometry {
         int middle = width / 2;
         int top = Math.max(safeTop, cutout == null ? 0 : cutout.bottom);
         LensGeometry fallback = new LensGeometry(false, middle, top, 0, pillHeight, top,
-                Math.max(0, (safeRight - safeLeft) / 2), safeLeft, safeRight, top);
+                Math.max(0, (safeRight - safeLeft) / 2), safeLeft, safeRight, top, 0);
         if (height <= width || (mode != 1 && mode != 2) || density <= 0) return fallback;
 
         int cx = middle;
         int cy = (statusHeight > 0 ? statusHeight : Math.round(26 * density)) / 2;
         int gap = Math.round(Math.max(18, Math.min(60, gapDp)) * density);
+        int sensorSpan = 0;
         if (cutout == null) {
             if (mode != 2) return fallback;
         } else {
@@ -100,6 +103,7 @@ final class LensGeometry {
             if (cutout.top != 0) cy = cutout.centerY();
             // Also cover a slightly asymmetric sensor when manually aligned to screen center.
             int half = Math.max(cx - cutout.left, cutout.right - cx);
+            sensorSpan = 2 * half + Math.round(3 * density);
             gap = Math.max(gap, half * 2 + Math.round(6 * density));
         }
         gap += gap & 1;
@@ -114,7 +118,7 @@ final class LensGeometry {
         if (maxWing < Math.round(54 * density)) return fallback;
         int clearance = Math.max(top, cy + gap / 2) + Math.round(4 * density);
         return new LensGeometry(true, cx, cy, gap, pillHeight, clearance, maxWing, safeLeft, safeRight,
-                Math.min(clearance, pillTop));
+                Math.min(clearance, pillTop), sensorSpan);
     }
 
     int centeredPillWidth(int singleWingWidthPx) {

@@ -19,6 +19,8 @@ final class Prefs {
             HIDE_APPS = "hideApps", HIDE_GAMES = "hideGames", NOTES = "notes",
             LEFT = "sideLeft", SHOW_CLOCK = "showClock", PROGRESS = "progress";
     static final String GLOBAL_BAR = "globalBars";
+    static final String MOTION = "motion", ART_TINT = "artTint", GESTURES = "gestures",
+            CAMERA_IDLE = "cameraIdle", ROUTE = "route";
     static final String HIDE_STATUS_BAR = "hideStatusBar", LENS = "lensMode",
             LENS_Y = "lensOffsetY", LENS_GAP = "lensGap";
     static final String HOME_WIDGETS = "homeWidgets", HOME_VISIBLE = "homeVisible";
@@ -32,7 +34,8 @@ final class Prefs {
 
     boolean has(String key) {
         boolean defaultOn = switch (key) {
-            case HIDE_STATUS_BAR, POWER, HEADPHONES, MUSIC, SHADOW, SHOW_BATTERY, AUTO_COLLAPSE, SOUND, SHOW_CLOCK, PROGRESS -> true;
+            case GESTURES, ART_TINT, HIDE_STATUS_BAR, POWER, HEADPHONES, MUSIC, SHADOW,
+                    SHOW_BATTERY, AUTO_COLLAPSE, SOUND, SHOW_CLOCK, PROGRESS -> true;
             default -> false;
         };
         return data.getBoolean(key, defaultOn);
@@ -80,7 +83,7 @@ final class Prefs {
         SharedPreferences.Editor editor = data.edit();
         for (String key : new String[] {VISUAL, BORDER, SHADOW, THEME, PHOTO, RADIUS, SCALE,
                 OPACITY, FONT, ACCENT, BASE, HINT, SPEED, TABS, PROGRESS, SHOW_CLOCK, SHOW_BATTERY,
-                HOME_WIDGETS, HOME_VISIBLE}) {
+                HOME_WIDGETS, HOME_VISIBLE, MOTION, ART_TINT}) {
             editor.remove(key);
         }
         editor.apply();

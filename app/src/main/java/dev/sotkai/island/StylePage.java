@@ -64,8 +64,13 @@ final class StylePage extends Options {
         toggle(shape, 0, "Тень", null, SHADOW);
         segment(body, "Шрифт часов", new String[]{"Manrope", "Roboto", "Моно", "Serif"},
                 p.number(FONT, 0), i -> set(FONT, i));
-        segment(body, "Анимация", new String[]{"Быстро", "Обычно", "Плавно"},
-                p.number(SPEED, 1), i -> set(SPEED, i));
+        segment(body, "Раскрытие острова", new String[]{"Плавно", "Пружина", "Желе", "Выкл."},
+                look.motion, i -> set(MOTION, i));
+        if (look.motion != 3) {
+            segment(body, "Скорость", new String[]{"Быстро", "Обычно", "Медленно"},
+                    p.number(SPEED, 1), i -> set(SPEED, i));
+        }
+        if (p.has(ECONOMY)) caption("В режиме экономии энергии анимация отключена.");
         page.heading("Содержимое");
         LinearLayout group = page.group();
         link(group, R.drawable.ic_message_circle, "Приветствие", p.value(HINT).isEmpty() ?
@@ -75,6 +80,7 @@ final class StylePage extends Options {
         toggle(group, R.drawable.ic_clock, "Время рядом с треком", "Также во время отсчёта", SHOW_CLOCK);
         toggle(group, R.drawable.ic_battery, "Заряд рядом с часами", null, SHOW_BATTERY);
         toggle(group, R.drawable.ic_audio_lines, "Прогресс трека", null, PROGRESS);
+        toggle(group, R.drawable.ic_music_2, "Волна в цвет обложки", "Декоративная анимация без микрофона", ART_TINT);
     }
 
     private void set(String key, int value) {

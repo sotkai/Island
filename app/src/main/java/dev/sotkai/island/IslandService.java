@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -25,6 +26,11 @@ public final class IslandService extends Service implements Signals.Observer, Pa
     private final Runnable redraw = () -> render(false);
     private final Runnable updateClock = this::tick;
     private final Runnable inspect = this::checkForeground;
+    private final Runnable idleRefresh = () -> render(true);
+    private final LiveActivities activities = new LiveActivities();
+    private final IdleCamera idle = new IdleCamera();
+    private boolean cameraOnly;
+    private long minimizedUntil;
     private Signals s;
     private Prefs p;
     private Ui ui;
@@ -39,6 +45,7 @@ public final class IslandService extends Service implements Signals.Observer, Pa
         if (key == null) return;
         if (MUSIC.equals(key)) s.player.connect(p.has(MUSIC));
         if (MUTED.equals(key) || (DOWNLOADS.equals(key) && !p.has(DOWNLOADS))) s.downloads.clear();
+        if (MUTED.equals(key) || (ROUTE.equals(key) && !p.has(ROUTE))) s.route.clear();
         if (LENS.equals(key) || LENS_GAP.equals(key) || LENS_Y.equals(key)) window.recomputeBounds();
         if (HIDE_GAMES.equals(key) || HIDE_APPS.equals(key)) checkForeground();
         onData();
@@ -125,7 +132,7 @@ public final class IslandService extends Service implements Signals.Observer, Pa
             render(false);
             return;
         }
-        if (window.busy() || (panel != null && panel.interacting)) {
+        if (window.busy() || window.transitioning() || (panel != null && panel.interacting)) {
             dirty = true;
             return;
         }
@@ -145,10 +152,15 @@ public final class IslandService extends Service implements Signals.Observer, Pa
         if (!hide && window.busy()) { dirty = true; return; }
         main.removeCallbacks(redraw);
         main.removeCallbacks(updateClock);
+        main.removeCallbacks(idleRefresh);
         dirty = false;
         gone = hide;
         window.visible(!gone);
         if (gone) {
+            activities.reset();
+            wakeCamera();
+            // Start the grace period when the user can actually see the island again.
+            idle.update(SystemClock.elapsedRealtime(), false, false);
             panel = null;
             state = null;
             compact = null;
@@ -158,7 +170,11 @@ public final class IslandService extends Service implements Signals.Observer, Pa
             return;
         }
         Weather.refreshIfNeeded(p);
+        long now = SystemClock.elapsedRealtime();
+        s.route.expire(now);
         Look look = new Look(p);
+        boolean wasDot = cameraOnly;
+        if (state != null || p.has(EDGE) || alert != null) wakeCamera();
         if (state != null) {
             compact = null;
             panel = new Panel(ui, look, state, s, this);
@@ -178,12 +194,41 @@ public final class IslandService extends Service implements Signals.Observer, Pa
         } else {
             panel = null;
             LensGeometry placement = alert == null ? window.lens(look) : null;
-            compact = new Compact(ui, s, look, Compact.LIVE, alert, window.contentWidth(), placement);
+            int mode = updateActivities();
+            boolean centered = placement != null && !getSystemService(
+                    android.view.accessibility.AccessibilityManager.class).isTouchExplorationEnabled();
+            boolean auto = centered && p.has(CAMERA_IDLE) && activities.count() == 1;
+            long next = idle.update(now, auto, false);
+            if (next != Long.MAX_VALUE) main.postDelayed(idleRefresh, Math.max(1, next - now));
+            cameraOnly = centered && (idle.collapsed() || now < minimizedUntil);
+            if (cameraOnly) {
+                compact = null;
+                window.showDot(look, placement, !wasDot);
+                if (minimizedUntil > now) main.postDelayed(idleRefresh, minimizedUntil - now);
+                tick();
+                return;
+            }
+            boolean changedMode = compact != null && compact.mode() != mode && alert == null;
+            move |= wasDot || changedMode;
+            compact = new Compact(ui, s, look, Compact.LIVE, alert, window.contentWidth(), placement, mode);
             if (alert != null && alert.key != null) {
                 window.show(message(look), true, false, look, move);
             } else window.show(compact.view, false, false, look, move, placement);
         }
         tick();
+    }
+
+    private int updateActivities() {
+        TimerState watch = s.timers.read(Timers.WATCH);
+        return activities.update(s.timers.read(Timers.TIMER) != null || (watch != null && watch.running),
+                p.has(MUSIC) && s.player.present(), p.has(ROUTE) && s.route.hint != null,
+                p.has(DOWNLOADS) && s.downloads.percent() >= 0);
+    }
+
+    private void wakeCamera() {
+        minimizedUntil = 0;
+        cameraOnly = false;
+        idle.wake(SystemClock.elapsedRealtime());
     }
 
     private Shell message(Look look) {
@@ -233,11 +278,14 @@ public final class IslandService extends Service implements Signals.Observer, Pa
         if (!s.unlocked()) { render(false); return; }
         if (!Settings.canDrawOverlays(this)) { failure(); return; }
         s.timers.finishIfDue();
+        long elapsed = SystemClock.elapsedRealtime();
+        if (s.route.expire(elapsed)) { onData(); return; }
         long delay = 60_000;
         if (compact != null) { compact.tick(); delay = compact.delay(); }
         if (panel != null) { panel.tick(); delay = panel.delay; }
         if (s.timers.read(Timers.TIMER) != null) delay = Math.min(delay, 1000);
         if (delay >= 60_000) delay = 60_000 - System.currentTimeMillis() % 60_000;
+        if (s.route.hint != null) delay = Math.min(delay, s.route.expires - elapsed);
         main.removeCallbacks(updateClock);
         main.postDelayed(updateClock, Math.max(80, delay));
     }
@@ -293,7 +341,10 @@ public final class IslandService extends Service implements Signals.Observer, Pa
 
     @Override public void tapped() {
         if (destroyed || hidden()) return;
-        if (alert != null) {
+        if (cameraOnly) {
+            wakeCamera();
+            render(true);
+        } else if (alert != null) {
             Signals.Alert event = alert;
             dismissAlert();
             if (event.open != null && !Access.send(this, event.open)) {
@@ -302,10 +353,54 @@ public final class IslandService extends Service implements Signals.Observer, Pa
         } else if (p.has(EDGE)) {
             p.position(p.has(LEFT) ? 40 : 960, p.number(Y, 0), false);
             render(true);
-        } else {
-            state = new Panel.State(compact == null ? Panel.HOME : compact.tab());
-            state.stopwatch = compact != null && compact.stopwatch();
-            render(true);
+        } else if (compact != null && compact.mode() == Compact.ROUTE && s.route.open != null
+                && !s.route.expire(SystemClock.elapsedRealtime())) {
+            if (!Access.send(this, s.route.open)) {
+                s.route.clear();
+                Ui.toast(this, "Маршрут больше недоступен");
+                render(false);
+            }
+        } else openPanel();
+    }
+
+    private void openPanel() {
+        state = new Panel.State(compact == null ? Panel.HOME : compact.tab());
+        state.stopwatch = compact != null && compact.stopwatch();
+        render(true);
+    }
+
+    @Override public void settled() {
+        if (dirty && !destroyed) onData();
+    }
+
+    @Override public void gesture(IslandGesture.Action action) {
+        if (destroyed || hidden()) return;
+        if (alert != null) { dismissAlert(); return; }
+        switch (action) {
+            case DOWN -> openPanel();
+            case HOLD -> {
+                if (!cameraOnly && compact != null && compact.mode() == Compact.MUSIC) s.player.open();
+                else if (compact != null && compact.mode() == Compact.ROUTE) tapped();
+                else Access.launch(this, MainActivity.intent(this, -1));
+            }
+            case LEFT, RIGHT -> {
+                wakeCamera();
+                updateActivities();
+                if (activities.count() > 1) {
+                    activities.cycle(action == IslandGesture.Action.LEFT ? 1 : -1);
+                    window.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                }
+                render(true);
+            }
+            case UP -> {
+                if (window.lens(new Look(p)) != null) {
+                    minimizedUntil = SystemClock.elapsedRealtime() + 10_000;
+                    render(true);
+                } else if (!p.has(LOCKED)) {
+                    moved(p.number(X, 500) < 500 ? 0 : 1000, p.number(Y, 0), true);
+                }
+            }
+            default -> { }
         }
     }
 
@@ -389,6 +484,7 @@ public final class IslandService extends Service implements Signals.Observer, Pa
         if (p != null) p.data.unregisterOnSharedPreferenceChangeListener(changes);
         if (s != null) {
             s.downloads.clear();
+            s.route.clear();
             s.release(this);
         }
         stopForeground(STOP_FOREGROUND_REMOVE);

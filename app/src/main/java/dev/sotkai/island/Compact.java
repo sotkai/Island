@@ -19,6 +19,7 @@ import static dev.sotkai.island.Ui.*;
 
 final class Compact {
     static final int LIVE = -1, CLOCK = 0, MUSIC = 1, TIMER = 2, MESSAGE = 3;
+    static final int ROUTE = LiveActivities.ROUTE, DOWNLOAD = LiveActivities.DOWNLOAD;
     static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT);
     private final Ui ui;
     private final Signals s;
@@ -29,6 +30,7 @@ final class Compact {
     private final boolean preview;
     private final int height;
     private final TimerState timer;
+    private final NavigationHint route;
     private final boolean stopwatch;
     private TextView clock, amount;
     private Dial ring;
@@ -39,6 +41,11 @@ final class Compact {
 
     Compact(Ui ui, Signals signals, Look style, int scenario, Signals.Alert alert, int maxWidth,
             LensGeometry lens) {
+        this(ui, signals, style, scenario, alert, maxWidth, lens, LIVE);
+    }
+
+    Compact(Ui ui, Signals signals, Look style, int scenario, Signals.Alert alert, int maxWidth,
+            LensGeometry lens, int activity) {
         this.ui = ui;
         s = signals;
         p = s.prefs;
@@ -49,10 +56,17 @@ final class Compact {
         TimerState watch = s.timers.read(Timers.WATCH);
         stopwatch = !preview && countdown == null && watch != null && watch.running;
         timer = preview ? null : stopwatch ? watch : countdown;
+        route = p.has(Prefs.ROUTE) ? s.route.hint : null;
         if (alert != null) mode = MESSAGE;
         else if (preview) mode = scenario;
+        else if (activity == ROUTE && route != null) mode = ROUTE;
+        else if (activity == DOWNLOAD && s.downloads.percent() >= 0) mode = DOWNLOAD;
+        else if (activity == CLOCK) mode = CLOCK;
+        else if (activity == MUSIC && s.player.present()) mode = MUSIC;
+        else if (activity == LIVE && route != null) mode = ROUTE;
         else if (timer != null) mode = TIMER;
         else if (s.player.present() && p.has(Prefs.MUSIC)) mode = MUSIC;
+        else if (s.downloads.percent() >= 0 && p.has(Prefs.DOWNLOADS)) mode = DOWNLOAD;
         else mode = CLOCK;
 
         height = Math.round((mode == MESSAGE ? 66 : 42) * look.scale);
@@ -61,6 +75,8 @@ final class Compact {
         view.setContentDescription(switch (mode) {
             case TIMER -> "Открыть " + (stopwatch ? "секундомер" : "таймер");
             case MUSIC -> "Открыть плеер";
+            case ROUTE -> ManeuverView.label(route.turn) + " · " + route.distance;
+            case DOWNLOAD -> "Загрузка " + s.downloads.percent() + "%";
             case MESSAGE -> alert == null ? "Пример сообщения" : alert.title + ", " + alert.body;
             default -> "Открыть остров";
         });
@@ -79,6 +95,15 @@ final class Compact {
         ui.pad(row, left, 0, side, 0);
         int width = FIT;
         switch (mode) {
+            case ROUTE -> {
+                row.addView(new ManeuverView(ui.c, route.turn, look.accent), ui.lp(24, 24));
+                ui.space(row, 7);
+                row.addView(ui.line(route.distance, 15 * look.scale, look.ink, true));
+                if (p.has(Prefs.SHOW_CLOCK)) {
+                    divider(row);
+                    addClock(row, 13);
+                }
+            }
             case MUSIC -> {
                 boolean demo = preview && !s.player.present();
                 int artSize = Math.round(30 * look.scale);
@@ -90,7 +115,7 @@ final class Compact {
                 song.setMaxWidth(ui.dp(Math.round(127 * look.scale)));
                 row.addView(song, ui.weight(FIT));
                 ui.space(row, 10);
-                row.addView(Dial.bars(ui.c, look, demo || s.player.playing),
+                row.addView(new AlbumWave(ui.c, look, demo ? null : s.player.art, demo || s.player.playing, p.has(Prefs.ART_TINT)),
                         ui.lp(Math.round(19 * look.scale), Math.round(20 * look.scale)));
                 if (p.has(Prefs.SHOW_CLOCK) && maxWidth >= ui.dp(182)) {
                     divider(row);
@@ -137,7 +162,7 @@ final class Compact {
             }
             default -> {
                 int percent = s.downloads.percent();
-                if (percent >= 0 && p.has(Prefs.DOWNLOADS)) {
+                if (mode == DOWNLOAD && percent >= 0 && p.has(Prefs.DOWNLOADS)) {
                     Dial d = new Dial(ui.c, look.accent, look.stroke, 2);
                     d.setProgress(percent / 100f);
                     row.addView(d, ui.lp(16, 16));
@@ -181,12 +206,16 @@ final class Compact {
         ui.pad(left, 7, 0, 1, 0);
         ui.pad(right, 1, 0, 7, 0);
         switch (mode) {
+            case ROUTE -> {
+                left.addView(new ManeuverView(ui.c, route.turn, look.accent), ui.lp(24, 24));
+                right.addView(ui.line(route.distance, 14 * scale, look.ink, true));
+            }
             case MUSIC -> {
                 boolean demo = preview && !s.player.present();
                 int art = Math.round(24 * scale);
                 left.addView(cover(ui, look, demo ? null : s.player.art, demo, art), ui.lp(art, art));
                 ui.space(left, 7);
-                left.addView(Dial.bars(ui.c, look, demo || s.player.playing),
+                left.addView(new AlbumWave(ui.c, look, demo ? null : s.player.art, demo || s.player.playing, p.has(Prefs.ART_TINT)),
                         ui.lp(Math.round(17 * scale), Math.round(17 * scale)));
                 if (p.has(Prefs.SHOW_CLOCK)) addClock(right, 14);
                 else right.addView(ui.line(demo ? "Ночной город" : s.player.title,
@@ -208,7 +237,7 @@ final class Compact {
             default -> {
                 addClock(left, 15);
                 int percent = s.downloads.percent();
-                if (percent >= 0 && p.has(Prefs.DOWNLOADS)) {
+                if (mode == DOWNLOAD && percent >= 0 && p.has(Prefs.DOWNLOADS)) {
                     Dial progress = new Dial(ui.c, look.accent, look.stroke, 1.6f);
                     progress.setProgress(percent / 100f);
                     right.addView(progress, ui.lp(14, 14));
@@ -263,6 +292,7 @@ final class Compact {
     }
 
     int tab() { return mode == TIMER ? Panel.TIMER : Panel.HOME; }
+    int mode() { return mode; }
     boolean stopwatch() { return stopwatch; }
 
     private void addClock(LinearLayout row, float size) {

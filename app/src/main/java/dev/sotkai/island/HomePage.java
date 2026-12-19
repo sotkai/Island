@@ -196,7 +196,7 @@ final class HomePage {
         description.addView(ui.line(player.artist, 12, look.sub, false));
         song.addView(description, ui.weight(FIT));
         ui.space(song, 10);
-        song.addView(Dial.bars(ui.c, look, player.playing), ui.lp(20, 22));
+        song.addView(new AlbumWave(ui.c, look, player.art, player.playing, s.prefs.has(Prefs.ART_TINT)), ui.lp(20, 22));
         ui.tap(song, () -> { panel.host.collapse(); player.open(); });
         card.addView(song);
         if (player.duration > 0) {

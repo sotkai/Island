@@ -36,7 +36,7 @@ final class Look {
     final int base, ink, sub, card, accent, onAccent, stroke, effect, font;
     final float scale, radius, opacity;
     final boolean photo, shadow, border, animate;
-    final int duration;
+    final int duration, motion;
 
     Look(Prefs p) {
         Theme theme = THEMES[clamp(p.number(THEME, 0), 0, THEMES.length - 1)];
@@ -56,7 +56,8 @@ final class Look {
         opacity = clamp(p.number(OPACITY, 100), 68, 100) / 100f;
         shadow = p.has(SHADOW);
         border = p.has(BORDER);
-        animate = !p.has(ECONOMY) && android.animation.ValueAnimator.areAnimatorsEnabled();
+        motion = clamp(p.number(MOTION, 1), 0, 3);
+        animate = motion != 3 && !p.has(ECONOMY) && android.animation.ValueAnimator.areAnimatorsEnabled();
         duration = !animate ? 0 : switch (p.number(SPEED, 1)) {
             case 0 -> 160;
             case 2 -> 430;

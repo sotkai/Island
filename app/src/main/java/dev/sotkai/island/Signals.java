@@ -80,6 +80,7 @@ final class Signals {
     QuickReply reply;
     boolean replying;
     final DownloadProgress downloads = new DownloadProgress();
+    final LiveRoute route = new LiveRoute();
     private boolean audioReady;
 
     Signals(Context context) {
@@ -127,6 +128,7 @@ final class Signals {
         audioReady = false;
         charge = -1;
         downloads.clear();
+        route.clear();
     }
 
     boolean isObserved() { return !observers.isEmpty(); }
@@ -136,6 +138,7 @@ final class Signals {
             if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
                 reply = null;
                 downloads.clear();
+                route.clear();
             }
             if (Intent.ACTION_BATTERY_CHANGED.equals(intent.getAction())) {
                 int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100);

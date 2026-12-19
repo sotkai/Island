@@ -45,7 +45,13 @@ final class SetupPage extends Options {
                 });
         link(screen, R.drawable.ic_sliders_horizontal, "Настроить отдельные значки",
                 "Samsung · Good Lock и QuickStar", () -> StatusBars.systemGuide(a));
-        page.heading("Положение");
+        page.heading("Жесты и положение");
+        LinearLayout behavior = page.group();
+        toggle(behavior, R.drawable.ic_arrow_down_up, "Жесты на острове",
+                "Вниз — открыть, вбок — сменить событие, вверх — свернуть", GESTURES);
+        toggle(behavior, R.drawable.ic_island, "Сворачивать до камеры",
+                "Через 4 секунды без событий. Работает в центре у камеры.", CAMERA_IDLE);
+        if (p.has(GESTURES)) caption("Для перемещения удерживайте остров, затем тяните. Долгое нажатие без движения открывает приложение.");
         int x = p.number(X, 500), y = p.number(Y, 0);
         body.addView(ui.choices(new String[]{"Слева", "Центр", "Справа"},
                 x <= 80 ? 0 : x >= 920 ? 2 : x == 500 ? 1 : -1,
@@ -71,6 +77,8 @@ final class SetupPage extends Options {
                     "Скрыто на заблокированном экране", PREVIEWS);
         }
         listenerSwitch(events, R.drawable.ic_download, "Загрузки", "Прогресс из уведомлений", DOWNLOADS);
+        listenerSwitch(events, R.drawable.ic_route, "Навигация",
+                "Манёвр и расстояние из уведомлений. Без доступа к геолокации.", ROUTE);
         if (listener) {
             link(events, R.drawable.ic_bell_off, "Не показывать уведомления", count(Prefs.MUTED),
                     () -> a.editors.apps(Prefs.MUTED, "Исключения"));
@@ -140,6 +148,7 @@ final class SetupPage extends Options {
             p.set(key, !p.has(key));
             if (key.equals(MUSIC)) a.s.player.connect(p.has(key));
             if (key.equals(DOWNLOADS) && !p.has(key)) a.s.downloads.clear();
+            if (key.equals(ROUTE) && !p.has(key)) a.s.route.clear();
             a.rebuild();
         });
     }
