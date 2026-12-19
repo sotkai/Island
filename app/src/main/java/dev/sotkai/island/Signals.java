@@ -72,7 +72,12 @@ final class Signals {
     final Player player;
     private final Set<Observer> observers = new HashSet<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Runnable notifyChange = () -> { for (Observer o : copy()) o.onData(); };
+    private boolean queued;
+    private final Runnable notifyChange = () -> {
+        queued = false;
+        for (Observer o : copy()) o.onData();
+    };
+    int controlsVersion;
     int charge = -1;
     boolean plugged;
     boolean activityVisible;
@@ -98,9 +103,14 @@ final class Signals {
     private List<Observer> copy() { return new ArrayList<>(observers); }
 
     void changed() {
-        if (observers.isEmpty()) return;
-        handler.removeCallbacks(notifyChange);
+        if (queued || observers.isEmpty()) return;
+        queued = true;
         handler.postDelayed(notifyChange, 32);
+    }
+
+    void controlsChanged() {
+        controlsVersion++;
+        changed();
     }
 
     void observe(Observer observer) {
@@ -125,6 +135,7 @@ final class Signals {
         c.getSystemService(AudioManager.class).unregisterAudioDeviceCallback(audio);
         player.disconnect();
         handler.removeCallbacks(notifyChange);
+        queued = false;
         audioReady = false;
         charge = -1;
         downloads.clear();
@@ -135,6 +146,9 @@ final class Signals {
 
     private final BroadcastReceiver broadcast = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
+            if (NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED.equals(intent.getAction())
+                    || NotificationManager.ACTION_NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED.equals(intent.getAction()))
+                controlsVersion++;
             if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
                 reply = null;
                 downloads.clear();

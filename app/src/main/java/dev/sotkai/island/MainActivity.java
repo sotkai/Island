@@ -39,14 +39,17 @@ public final class MainActivity extends Activity implements Panel.Host, Signals.
     private Panel.State panelState;
     private Panel panel;
     private int section;
-    private boolean started, enableOnReturn;
+    private boolean started, enableOnReturn, panelDirty, dataPosted;
     private Dashboard dashboard;
     private final Runnable barChange = () -> {
         if (started && section == SETTINGS && !isFinishing() && !isDestroyed()) rebuild();
     };
     private final SharedPreferences.OnSharedPreferenceChangeListener prefsChanged = (prefs, key) -> {
         if (key == null || key.startsWith("timer.") || key.startsWith("watch.")
-                || key.equals(Prefs.NOTES) || key.equals(Prefs.ON) || key.equals(Weather.STAMP)) onData();
+                || key.equals(Prefs.NOTES) || key.equals(Prefs.ON) || key.equals(Weather.STAMP)) {
+            panelDirty = true;
+            onData();
+        }
     };
 
     Ui ui;
@@ -196,6 +199,7 @@ public final class MainActivity extends Activity implements Panel.Host, Signals.
         s.release(this);
         s.changed();
         main.removeCallbacksAndMessages(null);
+        dataPosted = false;
         super.onStop();
     }
 
@@ -206,13 +210,20 @@ public final class MainActivity extends Activity implements Panel.Host, Signals.
     }
 
     @Override public void onData() {
-        if (!started) return;
-        main.removeCallbacks(rebuild);
+        if (!started || dataPosted) return;
+        dataPosted = true;
         main.postDelayed(rebuild, 80);
     }
 
     private void redrawData() {
-        if (panelState != null && (panel == null || !panel.interacting)) refresh();
+        dataPosted = false;
+        if (!started) return;
+        if (panelState != null) {
+            if (panel != null && panel.interacting) onData();
+            else if (panelDirty || panel == null || !panel.matches(panelState)) refresh();
+            else tick();
+            return;
+        }
         if (section == HOME) rebuild();
         else if (dashboard != null) dashboard.updatePreview(false);
     }
@@ -347,6 +358,7 @@ public final class MainActivity extends Activity implements Panel.Host, Signals.
 
     @Override public void refresh() {
         if (panelState == null) return;
+        panelDirty = false;
         boolean first = scrim == null;
         if (first) {
             scrim = new FrameLayout(this);
@@ -362,12 +374,12 @@ public final class MainActivity extends Activity implements Panel.Host, Signals.
         FrameLayout.LayoutParams layout = new FrameLayout.LayoutParams(width, FIT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         layout.setMargins(0, ui.dp(14), 0, ui.dp(14));
         scrim.addView(panel.view, layout);
-        if (look.animate) {
+        if (first && look.animate) {
             panel.view.setPivotY(0);
-            panel.view.setAlpha(.2f);
-            panel.view.setScaleX(first ? .77f : .98f);
-            panel.view.setScaleY(first ? .58f : .99f);
-            panel.view.animate().alpha(1).scaleX(1).scaleY(1).setDuration(first ? look.duration : 130)
+            panel.view.setAlpha(.55f);
+            panel.view.setScaleX(.98f);
+            panel.view.setScaleY(.95f);
+            panel.view.animate().alpha(1).scaleX(1).scaleY(1).setDuration(look.duration)
                     .setInterpolator(new PathInterpolator(.2f, .94f, .4f, 1)).start();
         }
         tick();

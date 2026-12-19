@@ -25,6 +25,7 @@ import java.util.concurrent.FutureTask;
 import java.util.function.BooleanSupplier;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 @RunWith(AndroidJUnit4.class)
@@ -32,6 +33,7 @@ public class MediaIntegrationTest {
     private Context context;
     private Instrumentation instrumentation;
     private MediaSession session;
+    private MediaSession second;
     private Player player;
     private Handler mainHandler;
     private final String title = "Island · " + java.util.UUID.randomUUID();
@@ -39,6 +41,7 @@ public class MediaIntegrationTest {
             PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS |
             PlaybackState.ACTION_SEEK_TO;
     private final AtomicBoolean playing = new AtomicBoolean();
+    private final AtomicInteger updates = new AtomicInteger();
     private final AtomicBoolean next = new AtomicBoolean();
     private final AtomicBoolean previous = new AtomicBoolean();
     private final AtomicReference<Long> sought = new AtomicReference<>();
@@ -66,7 +69,7 @@ public class MediaIntegrationTest {
             }, mainHandler);
             state(true, 10_000);
             session.setActive(true);
-            player = new Player(context, () -> {});
+            player = new Player(context, updates::incrementAndGet);
             player.connect(true);
         });
         await("own session", () -> title.equals(player.title) && player.playing);
@@ -83,6 +86,10 @@ public class MediaIntegrationTest {
     @After public void tearDown() throws Exception {
         runOnMain(() -> {
             if (player != null) player.disconnect();
+            if (second != null) {
+                second.setActive(false);
+                second.release();
+            }
             if (session != null) {
                 session.setActive(false);
                 session.release();
@@ -106,6 +113,87 @@ public class MediaIntegrationTest {
             assertNull(player.art);
             assertTrue(player.title.isEmpty());
         });
+    }
+
+    @Test public void positionBurstsDoNotInvalidateViewsButPlaybackChangesDo() throws Exception {
+        AtomicInteger original = new AtomicInteger();
+        runOnMain(() -> {
+            original.set(player.revision);
+            updates.set(0);
+            for (int i = 1; i <= 8; i++) state(true, 10_000L * i);
+        });
+        await("last position sample", () -> player.position() >= 80_000);
+        runOnMain(() -> {
+            assertEquals(original.get(), player.revision);
+            assertEquals(0, updates.get());
+            state(false, 81_000);
+        });
+        await("pause changes button", () -> !player.playing);
+        runOnMain(() -> {
+            assertEquals(original.get() + 1, player.revision);
+            assertEquals(1, updates.get());
+            state(false, 66_000);
+        });
+        await("seek while paused", () -> player.position() == 66_000);
+        runOnMain(() -> {
+            assertEquals(original.get() + 1, player.revision);
+            assertEquals(2, updates.get());
+        });
+    }
+
+    @Test public void identicalReparcelledMetadataDoesNotRebuildButtons() throws Exception {
+        AtomicInteger original = new AtomicInteger();
+        runOnMain(() -> {
+            original.set(player.revision);
+            for (int i = 0; i < 4; i++) {
+                Bitmap art = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888);
+                art.eraseColor(0xff4287ab);
+                session.setMetadata(new MediaMetadata.Builder()
+                        .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                        .putString(MediaMetadata.METADATA_KEY_ARTIST, "Исполнитель теста")
+                        .putLong(MediaMetadata.METADATA_KEY_DURATION, 180_000)
+                        .putBitmap(MediaMetadata.METADATA_KEY_ART, art).build());
+            }
+            state(true, 94_000);
+        });
+        await("metadata callbacks before state", () -> player.position() >= 94_000);
+        runOnMain(() -> {
+            assertEquals(original.get(), player.revision);
+            session.setMetadata(new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, title + " 2").build());
+        });
+        await("new title", () -> (title + " 2").equals(player.title));
+        runOnMain(() -> assertEquals(original.get() + 1, player.revision));
+    }
+
+    @Test public void oldPlayersPositionCannotStealFocusFromNewPlayback() throws Exception {
+        String other = title + " • второй плеер";
+        runOnMain(() -> {
+            second = new MediaSession(context, "IslandOtherSession");
+            second.setMetadata(new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, other).build());
+            second.setPlaybackState(new PlaybackState.Builder()
+                    .setState(PlaybackState.STATE_PLAYING, 1_000, 1f)
+                    .setActions(ACTIONS).build());
+            second.setActive(true);
+        });
+        await("new player", () -> other.equals(player.title));
+        AtomicInteger stable = new AtomicInteger();
+        runOnMain(() -> {
+            stable.set(player.revision);
+            for (int i = 0; i < 8; i++) state(true, 30_000 + i * 300L);
+            second.setPlaybackState(new PlaybackState.Builder()
+                    .setState(PlaybackState.STATE_PLAYING, 71_000, 1f)
+                    .setActions(ACTIONS).build());
+        });
+        await("second still active", () -> other.equals(player.title) && player.position() >= 71_000);
+        runOnMain(() -> {
+            assertEquals(stable.get(), player.revision);
+            second.setPlaybackState(new PlaybackState.Builder()
+                    .setState(PlaybackState.STATE_PAUSED, 72_000, 0f)
+                    .setActions(ACTIONS).build());
+        });
+        await("first player resumed", () -> title.equals(player.title));
     }
 
     @Test public void transportCommandsReachTheSession() throws Exception {

@@ -96,6 +96,8 @@ final class IslandGesture {
         dragging = false;
     }
 
+    boolean swiping() { return active && gestures && moved && !dragging; }
+
     public static float resistance(float delta, float limit) {
         if (limit <= 0) return 0;
         float absSum = Math.abs(delta) + limit;

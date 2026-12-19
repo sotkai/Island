@@ -6,6 +6,46 @@ import static org.junit.Assert.*;
 public class IslandMotionTest {
     private static final float EPSILON = 1e-5f;
 
+    @Test public void closedSpringNeverLeavesASecondVisibleBackground() {
+        for (int style = 0; style < 3; style++) for (int i = 0; i <= 240; i++) {
+            float size = 1f - IslandMotion.shape(style, i / 240f);
+            float small = IslandMotion.alphaOut(size);
+            float large = IslandMotion.panelAlpha(size);
+            float controls = IslandMotion.controlsAlpha(size);
+            assertTrue(small >= 0 && small <= 1);
+            assertTrue(large >= 0 && large <= 1);
+            assertTrue(controls >= 0 && controls <= 1);
+            assertTrue(small + large >= .999f);
+            if (size <= 0f) {
+                assertEquals(0f, large, 0f);
+                assertEquals(1f, small, 0f);
+            }
+            if (small > 0f) assertEquals(0f, controls, 0f);
+        }
+    }
+
+    @Test public void fullyOpenPanelHasOpaqueBackgroundAndControls() {
+        for (float size : new float[]{1f, 1.01f, 1.05f}) {
+            assertEquals(1f, IslandMotion.panelAlpha(size), 0f);
+            assertEquals(1f, IslandMotion.controlsAlpha(size), 0f);
+            assertEquals(0f, IslandMotion.alphaOut(size), 0f);
+        }
+    }
+
+    @Test public void closeHasNoReboundOrInvisibleTailBlockingTheNextTap() {
+        for (int style = 0; style < 3; style++) {
+            float previous = IslandMotion.closingSize(style, 0f);
+            assertEquals(1f, previous, 0f);
+            for (int i = 1; i < 240; i++) {
+                float size = IslandMotion.closingSize(style, i / 240f);
+                assertTrue(size < previous && size > 0f);
+                assertTrue(IslandMotion.panelAlpha(size) > 0f);
+                previous = size;
+            }
+            assertEquals(0f, IslandMotion.closingSize(style, 1f), 0f);
+        }
+    }
+
     @Test
     public void testShapeEndpoints() {
         for (int style = 0; style <= 3; style++) {

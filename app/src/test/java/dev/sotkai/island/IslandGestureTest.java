@@ -8,6 +8,49 @@ public class IslandGestureTest {
     private static final int SLOP = 24;
     private static final long HOLD_MILLIS = 500;
 
+    @Test public void tinyMotionsAndExactBoundaryNeverPullThePill() {
+        IslandGesture g = new IslandGesture(DENSITY, SLOP, HOLD_MILLIS);
+        g.begin(450, 70, 0, true, false);
+        for (int i = 0; i <= SLOP; i++) {
+            assertEquals(IslandGesture.Action.NONE, g.move(450 + i, 70, i * 3));
+            assertFalse(g.swiping());
+        }
+        assertEquals(IslandGesture.Action.TAP, g.end(450 + SLOP, 70, 85));
+        assertFalse(g.swiping());
+    }
+
+    @Test public void cancelledPullNeverLeaksIntoFollowingTap() {
+        IslandGesture g = new IslandGesture(DENSITY, SLOP, HOLD_MILLIS);
+        g.begin(4, 9, 0, true, true);
+        g.move(4, 98, 120);
+        assertTrue(g.swiping());
+        g.cancel();
+        assertFalse(g.swiping());
+        assertEquals(IslandGesture.Action.NONE, g.end(4, 150, 168));
+        g.begin(4, 9, 170, true, false);
+        assertFalse(g.swiping());
+        assertEquals(IslandGesture.Action.TAP, g.end(4, 10, 187));
+    }
+
+    @Test public void dragsNeverRequestSwipeDeformation() {
+        IslandGesture g = new IslandGesture(DENSITY, SLOP, HOLD_MILLIS);
+        for (boolean gestures : new boolean[]{true, false}) {
+            g.begin(110, 55, 100, gestures, false);
+            assertEquals(IslandGesture.Action.DRAG, g.move(146, 60, 620));
+            assertFalse(g.swiping());
+            assertEquals(IslandGesture.Action.DRAG, g.end(160, 60, 644));
+        }
+    }
+
+    @Test public void repeatedTapsAreIndependentEvenWithinOneFrame() {
+        IslandGesture g = new IslandGesture(DENSITY, SLOP, HOLD_MILLIS);
+        for (int i = 0; i < 100; i++) {
+            g.begin(239, 40, 8L * i, true, false);
+            assertEquals(IslandGesture.Action.TAP, g.end(239, 42, 8L * i + 6));
+            assertEquals(IslandGesture.Action.NONE, g.end(239, 42, 8L * i + 7));
+        }
+    }
+
     @Test
     public void testTap() {
         IslandGesture g = new IslandGesture(DENSITY, SLOP, HOLD_MILLIS);

@@ -16,7 +16,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.text.TextUtils;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -27,14 +27,59 @@ final class Player {
     private final ComponentName component;
     private final Runnable changed;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Map<MediaSession.Token, MediaController> players = new HashMap<>();
+    private final Map<MediaSession.Token, Session> players = new LinkedHashMap<>();
     private final MediaSessionManager.OnActiveSessionsChangedListener observer = this::reconcile;
-    private final MediaController.Callback callback = new MediaController.Callback() {
-        @Override public void onSessionDestroyed() { reload(); }
-        @Override public void onMetadataChanged(MediaMetadata metadata) { choose(); }
-        @Override public void onPlaybackStateChanged(PlaybackState state) { choose(); }
-        @Override public void onAudioInfoChanged(MediaController.PlaybackInfo info) { changed.run(); }
-    };
+
+    /** Keep the data Android just sent. Re-querying every session here can block the UI thread. */
+    private final class Session extends MediaController.Callback {
+        final MediaController controller;
+        final MediaSession.Token token;
+        PlaybackState playback;
+        MediaMetadata track;
+        String label;
+        long lastRankChange;
+
+        Session(MediaController controller) {
+            this.controller = controller;
+            token = controller.getSessionToken();
+            controller.registerCallback(this, main);
+            try {
+                playback = controller.getPlaybackState();
+                lastRankChange = playback == null ? 0 : playback.getLastPositionUpdateTime();
+                track = controller.getMetadata();
+            } catch (SecurityException denied) {
+                release();
+                throw denied;
+            }
+        }
+
+        boolean current() { return players.get(token) == this; }
+        void release() { controller.unregisterCallback(this); }
+
+        @Override public void onSessionDestroyed() {
+            if (!current()) return;
+            players.remove(token);
+            release();
+            choose();
+        }
+        @Override public void onMetadataChanged(MediaMetadata metadata) {
+            if (!current()) return;
+            track = metadata;
+            if (active == controller) choose();
+        }
+        @Override public void onPlaybackStateChanged(PlaybackState state) {
+            if (!current()) return;
+            if (rank(state) != rank(playback))
+                lastRankChange = state == null ? 0 : state.getLastPositionUpdateTime();
+            playback = state;
+            choose();
+        }
+        @Override public void onAudioInfoChanged(MediaController.PlaybackInfo info) {
+            if (!current() || active != controller) return;
+            volumeRevision++;
+            changed.run();
+        }
+    }
 
     private MediaController active;
     private boolean listening;
@@ -44,6 +89,7 @@ final class Player {
     Bitmap art;
     long duration;
     boolean playing;
+    int revision, volumeRevision;
 
     Player(Context context, Runnable onChange) {
         c = context.getApplicationContext();
@@ -58,7 +104,8 @@ final class Player {
             return;
         }
         try {
-            if (!listening) sessions.addOnActiveSessionsChangedListener(observer, component, main);
+            if (listening) return;
+            sessions.addOnActiveSessionsChangedListener(observer, component, main);
             listening = true;
             reload();
         } catch (SecurityException denied) {
@@ -77,14 +124,20 @@ final class Player {
 
     private void reconcile(List<MediaController> now) {
         if (!listening || now == null) return;
-        Map<MediaSession.Token, MediaController> replacement = new HashMap<>();
+        Map<MediaSession.Token, Session> replacement = new LinkedHashMap<>();
         for (MediaController controller : now) {
             MediaSession.Token token = controller.getSessionToken();
-            MediaController known = players.remove(token);
-            if (known == null) controller.registerCallback(callback, main);
-            replacement.put(token, known == null ? controller : known);
+            if (replacement.containsKey(token)) continue;
+            Session known = players.get(token);
+            try {
+                replacement.put(token, known == null ? new Session(controller) : known);
+            } catch (SecurityException denied) {
+                for (Session item : replacement.values()) if (!item.current()) item.release();
+                disconnect();
+                return;
+            }
         }
-        for (MediaController old : players.values()) old.unregisterCallback(callback);
+        for (Session old : players.values()) if (!replacement.containsKey(old.token)) old.release();
         players.clear();
         players.putAll(replacement);
         choose();
@@ -96,7 +149,7 @@ final class Player {
             catch (SecurityException ignored) { }
         }
         listening = false;
-        for (MediaController entry : players.values()) entry.unregisterCallback(callback);
+        for (Session entry : players.values()) entry.release();
         players.clear();
         if (active != null) choose();
     }
@@ -118,32 +171,66 @@ final class Player {
     }
 
     private void choose() {
-        MediaController winner = null;
+        Session winner = null;
         PlaybackState selected = null;
-        for (MediaController player : players.values()) {
-            PlaybackState s = player.getPlaybackState();
+        for (Session player : players.values()) {
+            PlaybackState s = player.playback;
             if (rank(s) == 0) continue;
-            if (rank(s) > rank(selected) || (selected != null &&
-                    rank(s) == rank(selected) && s.getLastPositionUpdateTime() > selected.getLastPositionUpdateTime())) {
+            // Two active players must not alternate on every position heartbeat.
+            if (rank(s) > rank(selected) || (winner != null && rank(s) == rank(selected)
+                    && player.lastRankChange > winner.lastRankChange)) {
                 selected = s;
                 winner = player;
             }
         }
-        MediaMetadata m = winner == null ? null : winner.getMetadata();
-        boolean refresh = winner != active || m != metadata;
-        active = winner;
+        MediaMetadata m = winner == null ? null : winner.track;
+        MediaController next = winner == null ? null : winner.controller;
+        boolean buttonsChanged = (state == null ? 0 : state.getActions())
+                != (selected == null ? 0 : selected.getActions());
+        boolean refresh = next != active || m != metadata;
+        boolean rebuild = next != active || playing != (rank(selected) >= 2) || buttonsChanged;
+        boolean seekWhilePaused = !playing && selected != null && state != null
+                && selected.getPosition() != state.getPosition();
+        active = next;
         state = selected;
         playing = rank(state) >= 2;
         if (refresh) {
             metadata = m;
-            String app = winner == null ? "" : Access.label(c, winner.getPackageName());
+            if (winner != null && winner.label == null) winner.label = Access.label(c, next.getPackageName());
+            String app = winner == null ? "" : winner.label;
             MediaDescription description = m == null ? null : m.getDescription();
-            title = text(description == null ? null : description.getTitle(), app);
-            artist = text(description == null ? null : description.getSubtitle(), app);
-            art = description == null ? null : description.getIconBitmap();
-            duration = m == null ? 0 : Math.max(0, m.getLong(MediaMetadata.METADATA_KEY_DURATION));
+            String newTitle = text(description == null ? null : description.getTitle(), app);
+            String newArtist = text(description == null ? null : description.getSubtitle(), app);
+            Bitmap cover = description == null ? null : description.getIconBitmap();
+            long length = m == null ? 0 : Math.max(0, m.getLong(MediaMetadata.METADATA_KEY_DURATION));
+            rebuild |= !title.equals(newTitle) || !artist.equals(newArtist)
+                    || duration != length || !sameCover(art, cover);
+            title = newTitle;
+            artist = newArtist;
+            art = cover;
+            duration = length;
         }
-        changed.run();
+        // The clock already reads the position every second, including after a seek.
+        if (rebuild) revision++;
+        if (rebuild || seekWhilePaused) changed.run();
+    }
+
+    private static boolean sameCover(Bitmap a, Bitmap b) {
+        if (a == b) return true;
+        if (a == null || b == null || a.isRecycled() || b.isRecycled()
+                || a.getWidth() != b.getWidth() || a.getHeight() != b.getHeight()
+                || a.getConfig() == Bitmap.Config.HARDWARE || b.getConfig() == Bitmap.Config.HARDWARE)
+            return false;
+        // A session can parcel a new bitmap of the same cover on every status update.
+        // Bound the comparison even for very large images.
+        for (int i = 0; i < 8; i++) {
+            int y = (2 * i + 1) * a.getHeight() / 16;
+            for (int j = 0; j < 8; j++) {
+                int x = (2 * j + 1) * a.getWidth() / 16;
+                if (a.getPixel(x, y) != b.getPixel(x, y)) return false;
+            }
+        }
+        return true;
     }
 
     private static String text(CharSequence value, String fallback) {

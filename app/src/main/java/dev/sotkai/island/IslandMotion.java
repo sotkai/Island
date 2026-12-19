@@ -27,12 +27,32 @@ final class IslandMotion {
         return 1.0f - t / 0.4f;
     }
 
+    static float panelAlpha(float size) {
+        return Math.min(1f, Math.max(0f, size * 3.5f));
+    }
+
+    static float controlsAlpha(float size) {
+        return alphaIn((size - .44f) * 1.5f);
+    }
+
     static float mix(float start, float end, float fraction) {
         return start + (end - start) * fraction;
     }
 
+    /** Closing should reach the compact shape only when the large touch target goes away. */
+    static float closingSize(int style, float fraction) {
+        float t = Math.max(0f, Math.min(1f, fraction));
+        float remaining = 1f - t;
+        // A spring can cross zero before the halfway point. Use its initial
+        // acceleration with a monotonic finish so no invisible panel lingers.
+        float response = style == 2 ? 1.85f : style == 1 ? 1.45f : .45f;
+        return remaining * remaining * (1f + response * t);
+    }
+
     private static float smoothDecel(float t) {
-        return t < 0.5f ? 4.0f * t * t * t : 1.0f - (float) Math.pow(-2.0f * t + 2.0f, 3.0f) / 2.0f;
+        // Respond immediately instead of spending the first frames almost stationary.
+        float left = 1f - t;
+        return 1f - left * left * left;
     }
 
     private static float spring(float t, double damping, double omega) {

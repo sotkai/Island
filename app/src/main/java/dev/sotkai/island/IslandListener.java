@@ -16,7 +16,7 @@ public final class IslandListener extends NotificationListenerService {
         // The new binding can have a different media authorization than the last one.
         signals.player.disconnect();
         if (signals.isObserved()) signals.player.connect(signals.prefs.has(Prefs.MUSIC));
-        signals.changed();
+        signals.controlsChanged();
     }
 
     @Override public void onListenerDisconnected() {
@@ -25,7 +25,7 @@ public final class IslandListener extends NotificationListenerService {
         signals.downloads.clear();
         signals.route.clear();
         signals.player.disconnect();
-        signals.changed();
+        signals.controlsChanged();
     }
 
     @Override public void onNotificationPosted(StatusBarNotification sbn, RankingMap rankingMap) {

@@ -16,6 +16,7 @@ import java.util.Locale;
 import static dev.sotkai.island.Ui.*;
 
 final class HomePage {
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", new Locale("ru"));
     private final Panel panel;
     private final Ui ui;
     private final Look look;
@@ -67,8 +68,8 @@ final class HomePage {
         date.addView(day);
         header.addView(date, ui.weight(FIT));
         panel.updates.add(() -> {
-            clock.setText(LocalTime.now().format(Compact.TIME));
-            day.setText(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", new Locale("ru"))));
+            Ui.update(clock, LocalTime.now().format(Compact.TIME));
+            Ui.update(day, LocalDate.now().format(DAY));
         });
 
         LinearLayout right = ui.col();
@@ -138,7 +139,7 @@ final class HomePage {
             panel.page(Panel.TIMER);
         });
         if (t != null) {
-            panel.updates.add(() -> start.setText(TimeText.display(t.remaining(s.timers.now()), true)));
+            panel.updates.add(() -> Ui.update(start, TimeText.display(t.remaining(s.timers.now()), true)));
             panel.delay = 1000;
         }
         quick.addView(start, ui.weight(FIT));
@@ -217,7 +218,7 @@ final class HomePage {
             panel.updates.add(() -> {
                 if (panel.interacting) return;
                 long position = player.position();
-                elapsed.setText(TimeText.display(position, false));
+                Ui.update(elapsed, TimeText.display(position, false));
                 seek.setProgress((int) (position * 1000 / Math.max(1, player.duration)));
             });
             panel.delay = 1000;
@@ -225,12 +226,20 @@ final class HomePage {
 
         LinearLayout controls = ui.row();
         controls.setGravity(Gravity.CENTER);
-        SeekBar volume = panel.slider("Громкость", 100, player.volume(), player::volume);
-        volume.setVisibility(View.GONE);
+        SeekBar volume = panel.slider("Громкость", 100, 0, player::volume);
+        volume.setVisibility(panel.state.volumeVisible ? View.VISIBLE : View.GONE);
+        int[] lastVolume = {-1};
+        Runnable updateVolume = () -> {
+            if (!panel.state.volumeVisible || panel.interacting || lastVolume[0] == player.volumeRevision) return;
+            lastVolume[0] = player.volumeRevision;
+            volume.setProgress(player.volume());
+        };
+        panel.updates.add(updateVolume);
         ImageView volumeKey = ui.key(R.drawable.ic_volume_2, "Громкость", look.sub, CLEAR, 20, 44, () -> {
-            boolean showing = volume.getVisibility() == View.VISIBLE;
-            volume.setVisibility(showing ? View.GONE : View.VISIBLE);
-            if (!showing) volume.setProgress(player.volume());
+            panel.state.volumeVisible = !panel.state.volumeVisible;
+            volume.setVisibility(panel.state.volumeVisible ? View.VISIBLE : View.GONE);
+            lastVolume[0] = -1;
+            updateVolume.run();
             panel.host.resize();
         });
         controls.addView(volumeKey);

@@ -32,6 +32,8 @@ final class Compact {
     private final TimerState timer;
     private final NavigationHint route;
     private final boolean stopwatch;
+    private final int playerVersion, controlsVersion, charge, download;
+    private final boolean plugged, camera;
     private TextView clock, amount;
     private Dial ring;
 
@@ -49,6 +51,12 @@ final class Compact {
         this.ui = ui;
         s = signals;
         p = s.prefs;
+        camera = lens != null && lens.active;
+        playerVersion = s.player.revision;
+        controlsVersion = s.controlsVersion;
+        charge = s.charge;
+        plugged = s.plugged;
+        download = s.downloads.percent();
         look = style;
         view = new Shell(ui.c, look, true);
         preview = scenario != LIVE;
@@ -291,6 +299,20 @@ final class Compact {
         return artwork;
     }
 
+    boolean matches(int next, LensGeometry lens) {
+        if (mode != next || camera != (lens != null && lens.active)) return false;
+        return switch (mode) {
+            case MUSIC -> playerVersion == s.player.revision;
+            case ROUTE -> route != null && s.route.hint != null && route.turn == s.route.hint.turn
+                    && route.distance.equals(s.route.hint.distance);
+            case DOWNLOAD -> download == s.downloads.percent() && charge == s.charge && plugged == s.plugged;
+            case CLOCK -> charge == s.charge && plugged == s.plugged && controlsVersion == s.controlsVersion;
+            // The service invalidates timer snapshots on every timer preference change.
+            case TIMER -> true;
+            default -> false;
+        };
+    }
+
     int tab() { return mode == TIMER ? Panel.TIMER : Panel.HOME; }
     int mode() { return mode; }
     boolean stopwatch() { return stopwatch; }
@@ -310,11 +332,11 @@ final class Compact {
     }
 
     void tick() {
-        if (clock != null) clock.setText(LocalTime.now().format(TIME));
+        if (clock != null) Ui.update(clock, LocalTime.now().format(TIME));
         if (mode == TIMER) {
             TimerState.Now now = s.timers.now();
             long value = timer == null ? 1499000 : stopwatch ? timer.activeMillis(now) : timer.remaining(now);
-            amount.setText(TimeText.display(value, !stopwatch));
+            Ui.update(amount, TimeText.display(value, !stopwatch));
             ring.setProgress(stopwatch ? value % 60000 / 60000f :
                     timer == null ? .76f : (float) value / Math.max(timer.limit, 1));
         }

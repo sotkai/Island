@@ -41,6 +41,10 @@ final class Ui {
     int dp(float value) { return Math.round(value * density); }
     int size(int value) { return value < 0 ? value : dp(value); }
 
+    static void update(TextView target, String value) {
+        if (!TextUtils.equals(target.getText(), value)) target.setText(value);
+    }
+
     LinearLayout.LayoutParams lp(int w, int h) {
         return new LinearLayout.LayoutParams(size(w), size(h));
     }

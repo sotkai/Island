@@ -32,15 +32,17 @@ final class Shell extends FrameLayout {
     private final boolean compact;
     private float progress = -1;
     private int lensGap;
-    private final float[] noise = new float[200];
+    private static final float[] noise = new float[200];
+    static {
+        Random random = new Random(843);
+        for (int i = 0; i < noise.length; i++) noise[i] = random.nextFloat();
+    }
 
     Shell(Context context, Look style, boolean small) {
         super(context);
         look = style;
         density = getResources().getDisplayMetrics().density;
         compact = small;
-        Random random = new Random(843);
-        for (int i = 0; i < noise.length; i++) noise[i] = random.nextFloat();
         setWillNotDraw(false);
         setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View view, Outline outline) {

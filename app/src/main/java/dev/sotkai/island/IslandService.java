@@ -23,8 +23,10 @@ public final class IslandService extends Service implements Signals.Observer, Pa
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable shrink = this::collapse;
     private final Runnable dismiss = this::dismissAlert;
-    private final Runnable redraw = () -> render(false);
-    private final Runnable updateClock = this::tick;
+    private final Runnable redraw = this::redrawData;
+    private final Runnable updateClock = () -> tick(true);
+    private final Runnable warm = this::prepareHome;
+    private final Runnable deliver = this::deliverAlert;
     private final Runnable inspect = this::checkForeground;
     private final Runnable idleRefresh = () -> render(true);
     private final LiveActivities activities = new LiveActivities();
@@ -35,19 +37,23 @@ public final class IslandService extends Service implements Signals.Observer, Pa
     private Prefs p;
     private Ui ui;
     private OverlayWindow window;
-    private Compact compact;
-    private Panel panel;
+    private Compact compact, cachedCompact;
+    private Panel panel, prepared;
     private Panel.State state;
     private Signals.Alert alert;
+    private Signals.Alert shownAlert, pendingAlert;
+    private boolean panelDirty, redrawPosted, warmPosted;
     private boolean gone, pausedForApp, destroyed, dirty;
     private int foregroundCheck;
     private final SharedPreferences.OnSharedPreferenceChangeListener changes = (prefs, key) -> {
-        if (key == null) return;
+        invalidateViews();
+        if (key == null) { onData(); return; }
         if (MUSIC.equals(key)) s.player.connect(p.has(MUSIC));
         if (MUTED.equals(key) || (DOWNLOADS.equals(key) && !p.has(DOWNLOADS))) s.downloads.clear();
         if (MUTED.equals(key) || (ROUTE.equals(key) && !p.has(ROUTE))) s.route.clear();
         if (LENS.equals(key) || LENS_GAP.equals(key) || LENS_Y.equals(key)) window.recomputeBounds();
         if (HIDE_GAMES.equals(key) || HIDE_APPS.equals(key)) checkForeground();
+        if (AUTO_COLLAPSE.equals(key)) scheduleCollapse();
         onData();
     };
 
@@ -136,27 +142,69 @@ public final class IslandService extends Service implements Signals.Observer, Pa
             dirty = true;
             return;
         }
-        main.removeCallbacks(redraw);
-        main.postDelayed(redraw, 45);
+        if (redrawPosted) return;
+        redrawPosted = true;
+        main.postDelayed(redraw, 24);
+    }
+
+    private void redrawData() {
+        redrawPosted = false;
+        if (destroyed || window == null) return;
+        if (window.busy() || window.transitioning() || (panel != null && panel.interacting)) {
+            dirty = true;
+            return;
+        }
+        render(false);
+    }
+
+    private void invalidateViews() {
+        panelDirty = true;
+        prepared = null;
+        cachedCompact = null;
+        shownAlert = null;
+        main.removeCallbacks(warm);
+        warmPosted = false;
+    }
+
+    private void scheduleWarm() {
+        if (warmPosted || gone || state != null || alert != null || p.has(EDGE)
+                || p.has(ECONOMY) || (compact != null && compact.tab() != Panel.HOME)) return;
+        if (prepared != null && prepared.matches(prepared.state)) return;
+        warmPosted = true;
+        main.postDelayed(warm, 300);
+    }
+
+    private void prepareHome() {
+        warmPosted = false;
+        if (destroyed || !p.has(ON) || state != null || alert != null || hidden()
+                || p.has(EDGE) || p.has(ECONOMY) || window.busy() || window.transitioning()
+                || (compact != null && compact.tab() != Panel.HOME)
+                || (prepared != null && prepared.matches(prepared.state))
+                || Widgets.visible(p).contains(Widgets.APP)) return;
+        Look look = new Look(p);
+        prepared = new Panel(ui, look, new Panel.State(Panel.HOME), s, this);
+        window.preparePanel(prepared.view, look);
     }
 
     private boolean hidden() {
-        return !s.unlocked() || s.activityVisible || s.capturing || s.editing || s.replying || pausedForApp
-                || (window.fullscreen() && p.has(HIDE_FULLSCREEN));
+        return s.activityVisible || s.capturing || s.editing || s.replying || pausedForApp
+                || (window.fullscreen() && p.has(HIDE_FULLSCREEN)) || !s.unlocked();
     }
 
     private void render(boolean move) {
         if (destroyed || window == null || !p.has(ON)) return;
-        if (!Settings.canDrawOverlays(this)) { failure(); return; }
+        if (!move && !Settings.canDrawOverlays(this)) { failure(); return; }
         boolean hide = hidden();
         if (!hide && window.busy()) { dirty = true; return; }
         main.removeCallbacks(redraw);
+        redrawPosted = false;
         main.removeCallbacks(updateClock);
         main.removeCallbacks(idleRefresh);
         dirty = false;
         gone = hide;
-        window.visible(!gone);
         if (gone) {
+            window.clear();
+            invalidateViews();
             activities.reset();
             wakeCamera();
             // Start the grace period when the user can actually see the island again.
@@ -165,11 +213,14 @@ public final class IslandService extends Service implements Signals.Observer, Pa
             state = null;
             compact = null;
             alert = null;
+            pendingAlert = null;
+            main.removeCallbacks(deliver);
             main.removeCallbacks(shrink);
             main.removeCallbacks(dismiss);
             return;
         }
-        Weather.refreshIfNeeded(p);
+        window.visible(true);
+        if (!move) Weather.refreshIfNeeded(p);
         long now = SystemClock.elapsedRealtime();
         s.route.expire(now);
         Look look = new Look(p);
@@ -177,9 +228,12 @@ public final class IslandService extends Service implements Signals.Observer, Pa
         if (state != null || p.has(EDGE) || alert != null) wakeCamera();
         if (state != null) {
             compact = null;
-            panel = new Panel(ui, look, state, s, this);
-            window.show(panel.view, true, false, look, move);
-            scheduleCollapse();
+            if (panel == null || panelDirty || !panel.matches(state)) {
+                panel = new Panel(ui, look, state, s, this);
+                panelDirty = false;
+            }
+            if (window.surface().child != panel.view)
+                window.show(panel.view, true, false, look, move);
         } else if (p.has(EDGE) && alert == null) {
             compact = null;
             panel = null;
@@ -203,19 +257,34 @@ public final class IslandService extends Service implements Signals.Observer, Pa
             cameraOnly = centered && (idle.collapsed() || now < minimizedUntil);
             if (cameraOnly) {
                 compact = null;
-                window.showDot(look, placement, !wasDot);
+                if (!wasDot || !window.surface().dot || window.surface().child == null || panelDirty)
+                    window.showDot(look, placement, !wasDot);
+                panelDirty = false;
                 if (minimizedUntil > now) main.postDelayed(idleRefresh, minimizedUntil - now);
-                tick();
+                scheduleWarm();
+                tick(false);
                 return;
             }
             boolean changedMode = compact != null && compact.mode() != mode && alert == null;
             move |= wasDot || changedMode;
-            compact = new Compact(ui, s, look, Compact.LIVE, alert, window.contentWidth(), placement, mode);
-            if (alert != null && alert.key != null) {
-                window.show(message(look), true, false, look, move);
-            } else window.show(compact.view, false, false, look, move, placement);
+            if (alert == null) {
+                shownAlert = null;
+                if (cachedCompact == null || !cachedCompact.matches(mode, placement))
+                    cachedCompact = new Compact(ui, s, look, Compact.LIVE, null,
+                            window.contentWidth(), placement, mode);
+                compact = cachedCompact;
+                if (window.surface().child != compact.view)
+                    window.show(compact.view, false, false, look, move, placement);
+                scheduleWarm();
+            } else if (shownAlert != alert) {
+                shownAlert = alert;
+                compact = new Compact(ui, s, look, Compact.LIVE, alert,
+                        window.contentWidth(), null, mode);
+                if (alert.key != null) window.show(message(look), true, false, look, move);
+                else window.show(compact.view, false, false, look, move);
+            }
         }
-        tick();
+        tick(false);
     }
 
     private int updateActivities() {
@@ -273,10 +342,10 @@ public final class IslandService extends Service implements Signals.Observer, Pa
         }, QuickReply.TTL_MS);
     }
 
-    private void tick() {
+    private void tick(boolean recheck) {
         if (destroyed || gone || window == null) return;
-        if (!s.unlocked()) { render(false); return; }
-        if (!Settings.canDrawOverlays(this)) { failure(); return; }
+        if (recheck && !s.unlocked()) { render(false); return; }
+        if (recheck && !Settings.canDrawOverlays(this)) { failure(); return; }
         s.timers.finishIfDue();
         long elapsed = SystemClock.elapsedRealtime();
         if (s.route.expire(elapsed)) { onData(); return; }
@@ -318,13 +387,38 @@ public final class IslandService extends Service implements Signals.Observer, Pa
 
     @Override public void onAlert(Signals.Alert event) {
         if (destroyed || window == null || hidden() || state != null || window.busy()) return;
+        // Until the card is visible, a touch must still target the island on screen.
+        main.removeCallbacks(deliver);
+        pendingAlert = null;
+        if (window.transitioning()) {
+            pendingAlert = event;
+            main.postDelayed(deliver, 1000);
+            return;
+        }
+        if (event.key != null && shownAlert != null && event.key.equals(shownAlert.key)
+                && event.title.equals(shownAlert.title) && event.body.equals(shownAlert.body)
+                && event.icon == shownAlert.icon && (event.reply != null) == (shownAlert.reply != null)) {
+            // An identical replacement can carry a new PendingIntent. Keep the live
+            // buttons, but have their handlers use the current notification only.
+            shownAlert = event;
+        }
         alert = event;
         main.removeCallbacks(dismiss);
         main.postDelayed(dismiss, event.key != null ? 7500 : 3400);
         render(true);
     }
 
+    private void deliverAlert() {
+        Signals.Alert next = pendingAlert;
+        pendingAlert = null;
+        if (!destroyed && next != null && !window.transitioning()) onAlert(next);
+    }
+
     @Override public void onRemoved(String key) {
+        if (pendingAlert != null && (key == null || key.equals(pendingAlert.key))) {
+            main.removeCallbacks(deliver);
+            pendingAlert = null;
+        }
         if (alert == null || alert.key == null || (key != null && !key.equals(alert.key))) return;
         alert = null;
         main.removeCallbacks(dismiss);
@@ -364,13 +458,28 @@ public final class IslandService extends Service implements Signals.Observer, Pa
     }
 
     private void openPanel() {
-        state = new Panel.State(compact == null ? Panel.HOME : compact.tab());
-        state.stopwatch = compact != null && compact.stopwatch();
+        int tab = compact == null ? Panel.HOME : compact.tab();
+        if (tab == Panel.HOME && prepared != null && prepared.matches(prepared.state)) {
+            panel = prepared;
+            state = panel.state;
+            panelDirty = false;
+        } else {
+            state = new Panel.State(tab);
+            state.stopwatch = compact != null && compact.stopwatch();
+        }
+        prepared = null;
         render(true);
+        scheduleCollapse();
     }
 
     @Override public void settled() {
-        if (dirty && !destroyed) onData();
+        if (destroyed) return;
+        if (pendingAlert != null) {
+            main.removeCallbacks(deliver);
+            main.post(deliver);
+        }
+        if (dirty) onData();
+        else scheduleWarm();
     }
 
     @Override public void gesture(IslandGesture.Action action) {
@@ -388,7 +497,7 @@ public final class IslandService extends Service implements Signals.Observer, Pa
                 updateActivities();
                 if (activities.count() > 1) {
                     activities.cycle(action == IslandGesture.Action.LEFT ? 1 : -1);
-                    window.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                    window.surface().performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
                 }
                 render(true);
             }
@@ -448,9 +557,15 @@ public final class IslandService extends Service implements Signals.Observer, Pa
         stopSelf();
     }
 
-    @Override public void refresh() { render(true); }
+    @Override public void refresh() {
+        panelDirty = true;
+        render(true);
+    }
 
     @Override public void collapse() {
+        if (state != null && panel != null && !panelDirty && panel.matches(state) && state.tab == Panel.HOME
+                && state.scroll == 0 && state.tabScroll == 0 && !state.volumeVisible
+                && !p.has(ECONOMY) && !Widgets.visible(p).contains(Widgets.APP)) prepared = panel;
         state = null;
         main.removeCallbacks(shrink);
         render(true);
@@ -471,8 +586,10 @@ public final class IslandService extends Service implements Signals.Observer, Pa
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
         if (window != null) {
+            invalidateViews();
             window.recomputeBounds();
             render(false);
+            scheduleCollapse();
         }
     }
 

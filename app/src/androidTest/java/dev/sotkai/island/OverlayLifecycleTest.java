@@ -123,7 +123,7 @@ public class OverlayLifecycleTest {
             instrumentation.runOnMainSync(() -> {
                 OverlayWindow window = holder[0];
                 window.showDot(look, lens, true);
-                View disk = window.getChildAt(window.getChildCount() - 1);
+                View disk = window.surface().getChildAt(window.surface().getChildCount() - 1);
                 assertEquals(IdleCamera.diameter(lens, density), disk.getMeasuredWidth());
                 assertEquals(disk.getMeasuredWidth(), disk.getMeasuredHeight());
             });
@@ -137,8 +137,8 @@ public class OverlayLifecycleTest {
             instrumentation.runOnMainSync(() -> {
                 OverlayWindow window = holder[0];
                 assertFalse(window.transitioning());
-                assertEquals(1, window.getChildCount());
-                WindowManager.LayoutParams params = (WindowManager.LayoutParams) window.getLayoutParams();
+                assertEquals(1, window.surface().getChildCount());
+                WindowManager.LayoutParams params = (WindowManager.LayoutParams) window.surface().getLayoutParams();
                 assertEquals(Math.round(44 * density), params.width);
                 assertTrue(params.height < screen.height() / 3);
                 assertEquals(lens.centerX, params.x + params.width / 2);
@@ -158,8 +158,8 @@ public class OverlayLifecycleTest {
                 window.show(next, true, false, look, true);
                 window.visible(false);
                 assertFalse(window.transitioning());
-                assertEquals(1, window.getChildCount());
-                assertSame(next, window.getChildAt(0));
+                assertEquals(1, window.surface().getChildCount());
+                assertSame(next, window.surface().getChildAt(0));
             });
         } finally {
             instrumentation.runOnMainSync(() -> {
@@ -170,14 +170,14 @@ public class OverlayLifecycleTest {
         }
     }
 
-    private static void touch(View view, int action, float x) {
+    private static void touch(OverlayWindow view, int action, float x) {
         long now = SystemClock.uptimeMillis();
         touch(view, action, x, now, now);
     }
 
-    private static void touch(View view, int action, float x, long down, long now) {
+    private static void touch(OverlayWindow view, int action, float x, long down, long now) {
         MotionEvent event = MotionEvent.obtain(down, now, action, x, 5, 0);
-        try { view.dispatchTouchEvent(event); }
+        try { view.surface().dispatchTouchEvent(event); }
         finally { event.recycle(); }
     }
 }

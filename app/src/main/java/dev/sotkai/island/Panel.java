@@ -38,7 +38,7 @@ final class Panel {
 
     static final class State {
         int tab;
-        boolean stopwatch;
+        boolean stopwatch, volumeVisible;
         int scroll;
         int tabScroll;
         String expression = "";
@@ -58,6 +58,8 @@ final class Panel {
     final List<Runnable> updates = new ArrayList<>();
     long delay = 60_000;
     boolean interacting;
+    private final int tab, charge, playerVersion, controlsVersion;
+    private final boolean stopwatch, plugged, weather;
     private View chosen;
     private HorizontalScrollView tabs;
 
@@ -68,6 +70,13 @@ final class Panel {
         this.host = host;
         s = signals;
         p = s.prefs;
+        tab = state.tab;
+        stopwatch = state.stopwatch;
+        charge = s.charge;
+        plugged = s.plugged;
+        weather = tab == HOME && Weather.fresh(p);
+        playerVersion = s.player.revision;
+        controlsVersion = s.controlsVersion;
         view = new Shell(ui.c, look, false);
         LinearLayout box = ui.col();
         ui.pad(box, 0, 9, 0, 9);
@@ -147,9 +156,19 @@ final class Panel {
     }
 
     void page(int tab) {
+        if (this.tab == tab && stopwatch == state.stopwatch) return;
         state.tab = tab;
         state.scroll = 0;
         host.refresh();
+    }
+
+    /** Time, position, volume and unrelated notifications don't invalidate the layout. */
+    boolean matches(State next) {
+        if (state != next || state.tab != tab || state.stopwatch != stopwatch) return false;
+        if (tab == FOCUS) return controlsVersion == s.controlsVersion;
+        if (tab != HOME) return true;
+        return charge == s.charge && plugged == s.plugged && playerVersion == s.player.revision
+                && controlsVersion == s.controlsVersion && weather == Weather.fresh(p);
     }
 
     private void screenshot() {

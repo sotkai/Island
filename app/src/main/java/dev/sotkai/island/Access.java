@@ -179,7 +179,7 @@ final class Access {
             nm.setAutomaticZenRuleState(id, new Condition(uri, "Фокус · Island",
                     active ? Condition.STATE_FALSE : Condition.STATE_TRUE, Condition.SOURCE_USER_ACTION));
             // Other active modes may keep the aggregate interruption filter unchanged.
-            Signals.get(c).changed();
+            Signals.get(c).controlsChanged();
         } catch (RuntimeException e) {
             Ui.toast(c, "Проверьте доступ к режиму «Не беспокоить»");
         }
