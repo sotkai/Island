@@ -1,0 +1,4 @@
+*.apk binary
+*.zip binary
+*.sha256 text eol=lf
+*.md text eol=lf
