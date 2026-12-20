@@ -20,3 +20,7 @@
 | 1.2.0 | [Скачать APK](https://raw.githubusercontent.com/sotkai/Island/downloads/v1.2.0/Island-1.2.0.apk) | [ZIP](https://raw.githubusercontent.com/sotkai/Island/downloads/v1.2.0/Island-1.2.0.zip) | [Проект](https://raw.githubusercontent.com/sotkai/Island/downloads/v1.2.0/Island-1.2.0-source.zip) | [SHA-256](https://raw.githubusercontent.com/sotkai/Island/downloads/v1.2.0/Island-1.2.0.apk.sha256) |
 
 </details>
+
+## Лицензия
+
+Разрешаю пользоваться Island и собирать свои версии для личного некоммерческого использования. Для распространения копий и коммерческого использования нужно моё письменное разрешение. [Условия использования](LICENSE)

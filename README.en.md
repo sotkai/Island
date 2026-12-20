@@ -20,3 +20,7 @@ Open the APK on your phone. If you downloaded a ZIP file, extract it first. Choo
 | 1.2.0 | [APK](https://raw.githubusercontent.com/sotkai/Island/downloads/v1.2.0/Island-1.2.0.apk) | [ZIP](https://raw.githubusercontent.com/sotkai/Island/downloads/v1.2.0/Island-1.2.0.zip) | [Source](https://raw.githubusercontent.com/sotkai/Island/downloads/v1.2.0/Island-1.2.0-source.zip) | [SHA-256](https://raw.githubusercontent.com/sotkai/Island/downloads/v1.2.0/Island-1.2.0.apk.sha256) |
 
 </details>
+
+## Licence
+
+I allow personal, non-commercial use and private builds of Island. Redistribution and commercial use require my written permission. [Terms of use](LICENSE)
