@@ -1,0 +1,10 @@
+Погода · Weather
+
+Температуру я округляю до целых градусов, а код погоды показываю значком.
+I round the temperature to whole degrees and display the weather code as an icon.
+
+Open-Meteo · https://open-meteo.com/
+CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/
+Источники данных · Data sources · https://open-meteo.com/en/license
+Города · Location data · GeoNames · https://www.geonames.org/
+https://www.geonames.org/about.html

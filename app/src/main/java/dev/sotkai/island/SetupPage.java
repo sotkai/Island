@@ -119,6 +119,10 @@ final class SetupPage extends Options {
         link(misc, R.drawable.ic_cloud_sun, "Погода", p.value(Weather.CITY).isEmpty() ?
                 "Выбрать город · Open-Meteo" : p.value(Weather.LABEL) + (Weather.fresh(p) ?
                 " · " + Weather.reading(p) : " · обновить"), a.editors::weather);
+        if (!p.value(Weather.CITY).isEmpty()) {
+            link(misc, R.drawable.ic_cloud, "Open-Meteo ↗", "Погода · CC BY 4.0 · города GeoNames",
+                    () -> Access.launch(a, new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://open-meteo.com/"))));
+        }
         link(misc, R.drawable.ic_shield, "Приватность", null, this::privacy);
         link(misc, R.drawable.ic_info, "Об Island", "Версия " + BuildConfig.VERSION_NAME, this::about);
         ui.space(body, 15);
@@ -191,7 +195,7 @@ final class SetupPage extends Options {
     private void about() {
         new AlertDialog.Builder(a).setTitle("Island " + BuildConfig.VERSION_NAME).setMessage(
                 "Самостоятельная Android-версия по мотивам Top Island для Windows.\n\n"
-                        + "Шрифт Manrope · SIL OFL 1.1\nИконки Lucide · ISC и MIT\nShizuku API · MIT\nПогода · Open-Meteo, CC BY 4.0")
+                        + "Шрифт Manrope · SIL OFL 1.1\nИконки Lucide · ISC и MIT\nShizuku API · MIT\nПогода · Open-Meteo, CC BY 4.0\nГорода · GeoNames")
                 .setPositiveButton("Готово", null)
                 .setNeutralButton("Погода", (d, i) -> Access.launch(a,
                         new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://open-meteo.com/"))))
@@ -200,7 +204,7 @@ final class SetupPage extends Options {
 
     private void licenses() {
         StringBuilder text = new StringBuilder();
-        for (String file : new String[]{"Lucide", "Manrope", "Shizuku"}) {
+        for (String file : new String[]{"Weather", "Lucide", "Manrope", "Shizuku", "Apache-2.0"}) {
             try (java.io.BufferedReader input = new java.io.BufferedReader(new java.io.InputStreamReader(
                     a.getAssets().open("licenses/" + file + ".txt"), java.nio.charset.StandardCharsets.UTF_8))) {
                 String line;

@@ -92,6 +92,14 @@ final class HomePage {
         right.addView(subtitle, ui.lp(FIT, FIT));
         right.setContentDescription(label + ". Настроить погоду");
         ui.tap(right, () -> panel.host.action(Panel.WEATHER, 0));
+        if (weather) {
+            TextView source = ui.line("Open-Meteo ↗", 12, look.accent, false);
+            source.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            source.setContentDescription("Источник погоды · Open-Meteo");
+            ui.tap(source, () -> Access.launch(ui.c, new android.content.Intent(
+                    android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://open-meteo.com/"))));
+            right.addView(source, ui.lp(FILL, 24));
+        }
         header.addView(right, ui.lp(weather ? 118 : 103, FIT));
         body.addView(header, ui.lp(FILL, FIT));
     }
