@@ -4,6 +4,29 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class IdleCameraTest {
+    @Test public void panelTimeAndClosingMotionDoNotCountTowardTheIdleDelay() {
+        IdleCamera idle = new IdleCamera();
+        idle.update(200, true, false);
+        idle.pause();
+        assertEquals(Long.MAX_VALUE, idle.visibleAgain(10000));
+        assertEquals(20000, idle.update(16000, true, false));
+        assertEquals(20270, idle.visibleAgain(16270));
+        assertEquals(20270, idle.update(20269, true, false));
+        assertFalse(idle.collapsed());
+        assertEquals(Long.MAX_VALUE, idle.update(20270, true, false));
+        assertTrue(idle.collapsed());
+    }
+
+    @Test public void touchingThePillExtendsTheDeadlineWithoutRevivingADot() {
+        IdleCamera idle = new IdleCamera();
+        assertEquals(Long.MAX_VALUE, idle.visibleAgain(0));
+        idle.update(10, true, false);
+        assertEquals(7800, idle.visibleAgain(3800));
+        idle.collapse();
+        assertEquals(Long.MAX_VALUE, idle.visibleAgain(8000));
+        assertTrue(idle.collapsed());
+    }
+
     @Test public void unrelatedSignalsDoNotRestartTheCountdownOrWakeTheDot() {
         IdleCamera idle = new IdleCamera();
         assertEquals(4100, idle.update(100, true, false));

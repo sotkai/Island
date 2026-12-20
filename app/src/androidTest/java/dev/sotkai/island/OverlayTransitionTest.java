@@ -2,7 +2,9 @@ package dev.sotkai.island;
 
 import android.app.Instrumentation;
 import android.content.Context;
+import android.graphics.Outline;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.hardware.display.DisplayManager;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -10,6 +12,7 @@ import android.view.Display;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -36,12 +39,24 @@ public class OverlayTransitionTest {
     private OverlayWindow window;
     private OverlaySurface small, large;
     private Look look;
-    private TextView compact, panel;
+    private TextView compact;
+    private View panel;
     private Rect closed, open;
     private int taps, touches, outside;
+    private boolean previews;
     private final OverlayWindow.Events listener = new OverlayWindow.Events() {
         @Override public void tapped() { taps++; }
-        @Override public void outside() { outside++; }
+        @Override public void outside() {
+            outside++;
+            if (previews) window.show(compact, false, false, look, true);
+        }
+        @Override public View preview(boolean opening) {
+            return previews ? (opening ? panel : compact) : null;
+        }
+        @Override public void gesture(IslandGesture.Action action) {
+            if (previews && action == IslandGesture.Action.DOWN)
+                window.show(panel, true, false, look, true);
+        }
         @Override public void touched(boolean down) { touches += down ? 1 : -1; }
         @Override public void moved(int x, int y, boolean edge) {}
         @Override public void visibilityChanged() {}
@@ -63,9 +78,10 @@ public class OverlayTransitionTest {
             compact.setText("Island");
             compact.setMinWidth(140);
             compact.setMinHeight(52);
-            panel = new TextView(ui);
-            panel.setText("Island • panel");
-            panel.setMinHeight(218);
+            TextView title = new TextView(ui);
+            title.setText("Island • panel");
+            title.setMinHeight(218);
+            panel = title;
             window.preparePanel(panel, look);
             window.show(compact, false, false, look, false);
             small = window.surface();
@@ -274,6 +290,234 @@ public class OverlayTransitionTest {
             window.clear();
             assertEquals(View.REQUESTED_FRAME_RATE_CATEGORY_NORMAL, compact.getRequestedFrameRate(), 0f);
             assertEquals(View.REQUESTED_FRAME_RATE_CATEGORY_NO_PREFERENCE, panel.getRequestedFrameRate(), 0f);
+        });
+    }
+
+    private void startPull() {
+        previews = true;
+        send(MotionEvent.ACTION_DOWN, 60, 20);
+        send(MotionEvent.ACTION_MOVE, 61, 20 + dp(32));
+        assertTrue(window.busy());
+        assertTrue(window.transitioning());
+        assertSame(small, window.surface());
+        large = (OverlaySurface) panel.getParent();
+        assertNotNull(large);
+        open = params(large);
+        assertEquals(closed, params(small));
+        WindowManager.LayoutParams layout = (WindowManager.LayoutParams) large.getLayoutParams();
+        assertNotEquals(0, layout.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS,
+                large.getImportantForAccessibility());
+    }
+
+    private float dp(float value) { return value * compact.getResources().getDisplayMetrics().density; }
+
+    @Test public void firstLargeMoveKeepsTheSourceUntilThePreviewDraws() throws Exception {
+        float[] first = {-1f, -1f};
+        main(() -> {
+            previews = true;
+            send(MotionEvent.ACTION_DOWN, 60, 20);
+            send(MotionEvent.ACTION_MOVE, 60, 20 + dp(120));
+            large = (OverlaySurface) panel.getParent();
+            assertNotNull(large);
+            panel.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                @Override public boolean onPreDraw() {
+                    panel.getViewTreeObserver().removeOnPreDrawListener(this);
+                    first[0] = compact.getAlpha();
+                    first[1] = panel.getAlpha();
+                    return true;
+                }
+            });
+        });
+        await(() -> first[0] >= 0f && compact.getAlpha() == 0f);
+        main(() -> {
+            assertEquals(1f, first[0], 0);
+            assertEquals(1f, first[1], 0);
+            assertTrue(window.busy());
+            assertSame(small, window.surface());
+            assertEquals(1f, panel.getAlpha(), 0);
+            send(MotionEvent.ACTION_CANCEL, 60, 20 + dp(120));
+        });
+        await(() -> !window.transitioning());
+        main(() -> {
+            assertEquals(1f, compact.getAlpha(), 0);
+            assertEquals(0, touches);
+            inactive(large);
+        });
+    }
+
+    @Test public void livePullTracksTheFingerAndKeepsBothWindowsStationary() throws Exception {
+        main(this::startPull);
+        await(() -> large.ready() && panel.getAlpha() > 0f);
+        main(() -> {
+            float initial = panel.getAlpha();
+            assertTrue(initial > 0 && initial < 1);
+            send(MotionEvent.ACTION_MOVE, 60, 20 + dp(120));
+            assertEquals(1f, panel.getAlpha(), .001f);
+            assertEquals(0f, compact.getAlpha(), .001f);
+            send(MotionEvent.ACTION_MOVE, 60, 20 + dp(32));
+            assertEquals(initial, panel.getAlpha(), .001f);
+            assertEquals(closed, params(small));
+            assertEquals(open, params(large));
+            send(MotionEvent.ACTION_MOVE, 60, 20 + dp(86));
+            send(MotionEvent.ACTION_UP, 60, 20 + dp(86));
+            assertEquals(0, touches);
+            assertFalse(window.busy());
+            assertSame(large, window.surface());
+            WindowManager.LayoutParams layout = (WindowManager.LayoutParams) large.getLayoutParams();
+            assertEquals(0, layout.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+        });
+        await(() -> !window.transitioning());
+        main(() -> {
+            inactive(small);
+            assertEquals(1f, panel.getAlpha(), 0);
+            assertEquals(0, taps);
+        });
+    }
+
+    @Test public void partialPanelKeepsBothEdgesVisibleAndRoutesTapsToTransformedControls() throws Exception {
+        int[] clicks = {0};
+        main(() -> {
+            Ui ui = new Ui(panel.getContext());
+            Shell sheet = new Shell(ui.c, look, false);
+            FrameLayout controls = new FrameLayout(ui.c);
+            controls.setMinimumHeight(ui.dp(280));
+            TextView corner = ui.button("OK", look.card, look.ink, () -> clicks[0]++);
+            controls.addView(corner, ui.at(56, 56, android.view.Gravity.BOTTOM | android.view.Gravity.END));
+            sheet.addView(controls, new FrameLayout.LayoutParams(Ui.FILL, Ui.FIT));
+            panel = sheet;
+            window.preparePanel(panel, look);
+            startPull();
+        });
+        await(() -> large.ready() && panel.getAlpha() > 0f);
+        main(() -> {
+            FrameLayout controls = (FrameLayout) ((Shell) panel).getChildAt(0);
+            assertTrue(panel.getElevation() <= (large.bounds.bottom - large.content.bottom) / 2f);
+            for (int distance : new int[]{70, 94, 120, 155, 111}) {
+                send(MotionEvent.ACTION_MOVE, 60, 20 + dp(distance));
+                RectF content = new RectF(0, 0, controls.getWidth(), controls.getHeight());
+                controls.getMatrix().mapRect(content);
+                Outline outline = new Outline();
+                panel.getOutlineProvider().getOutline(panel, outline);
+                Rect clip = new Rect();
+                assertTrue(outline.getRect(clip));
+                clip.inset(-1, -1); // The mask has integer edges, the content uses subpixels.
+                assertTrue(new RectF(clip).contains(content));
+                assertEquals(controls.getScaleX(), controls.getScaleY(), 0);
+                assertTrue(controls.getScaleX() < 1);
+                assertEquals(open, params(large));
+            }
+            send(MotionEvent.ACTION_UP, 60, 20 + dp(111));
+            View button = controls.getChildAt(0);
+            float[] center = {button.getLeft() + button.getWidth() / 2f,
+                    button.getTop() + button.getHeight() / 2f};
+            controls.getMatrix().mapPoints(center);
+            tap(center[0] + panel.getX(), center[1] + panel.getY());
+        });
+        await(() -> !window.transitioning() && clicks[0] == 1);
+        main(() -> {
+            assertTrue(((Shell) panel).getChildAt(0).getMatrix().isIdentity());
+            assertEquals(0, outside);
+            assertEquals(0, touches);
+        });
+    }
+
+    @Test public void pullBackAndCancellationNeverTriggerAButtonOrMoveTheWindow() throws Exception {
+        for (int action : new int[]{MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP}) {
+            main(this::startPull);
+            await(() -> large.ready() && panel.getAlpha() > 0f);
+            main(() -> {
+                send(MotionEvent.ACTION_MOVE, 60, 20 + dp(98));
+                if (action == MotionEvent.ACTION_UP) send(MotionEvent.ACTION_MOVE, 60, 21);
+                send(action, 60, action == MotionEvent.ACTION_UP ? 21 : 20 + dp(98));
+                assertSame(small, window.surface());
+                assertFalse(window.busy());
+                assertEquals(0, touches);
+            });
+            await(() -> !window.transitioning());
+            main(() -> {
+                inactive(large);
+                assertEquals(closed, params(small));
+                assertEquals(1f, compact.getAlpha(), 0);
+                assertFalse(compact.isPressed());
+                assertEquals(0, taps);
+            });
+        }
+    }
+
+    @Test public void releaseBeforeFirstPreviewFrameSelectsOnlyTheIntendedSurface() throws Exception {
+        main(() -> {
+            startPull();
+            send(MotionEvent.ACTION_CANCEL, 60, 20 + dp(32));
+            inactive(large);
+            assertFalse(window.transitioning());
+            startPull();
+            send(MotionEvent.ACTION_UP, 60, 20 + dp(52));
+            assertSame(large, window.surface());
+            assertFalse(window.busy());
+            assertEquals(0, touches);
+        });
+        await(() -> large.ready() && !window.transitioning());
+        main(() -> inactive(small));
+    }
+
+    @Test public void upwardHeaderPullCancelsPressedButtonAndCloses() throws Exception {
+        int[] clicks = {0};
+        main(() -> {
+            previews = true;
+            Ui ui = new Ui(panel.getContext());
+            Shell sheet = new Shell(ui.c, look, false);
+            TextView header = ui.button("Проверка", look.card, look.ink, () -> clicks[0]++);
+            sheet.addView(header, ui.at(Ui.FILL, 54, android.view.Gravity.TOP));
+            sheet.pullHeader(header);
+            sheet.setMinimumHeight(ui.dp(256));
+            window.show(sheet, true, false, look, false);
+            large = window.surface();
+        });
+        await(() -> large.ready());
+        main(() -> {
+            float y = large.content.top - large.bounds.top + dp(40);
+            send(MotionEvent.ACTION_DOWN, 60, y);
+            send(MotionEvent.ACTION_MOVE, 60, y - dp(24));
+            assertTrue(window.transitioning());
+            assertSame(large, window.surface());
+            assertSame(small, compact.getParent());
+            send(MotionEvent.ACTION_UP, 60, y - dp(30));
+        });
+        await(() -> small.ready() && !window.transitioning());
+        main(() -> {
+            assertEquals(0, clicks[0]);
+            assertEquals(0, touches);
+            assertEquals(1, outside);
+            assertSame(small, window.surface());
+            inactive(large);
+        });
+    }
+
+    @Test public void hidingWhilePullingDiscardsTheNonTouchablePreview() throws Exception {
+        main(() -> {
+            startPull();
+            window.clear();
+            assertFalse(window.busy());
+            assertEquals(0, touches);
+            assertFalse(window.transitioning());
+            inactive(large);
+            inactive(small);
+            assertEquals(1f, compact.getAlpha(), 0);
+            assertEquals(1f, panel.getAlpha(), 0);
+        });
+    }
+
+    @Test public void tapBeforeTheFirstFrameCannotPressAnInvisibleControl() throws Exception {
+        main(() -> {
+            panel.setOnClickListener(v -> fail("hidden button"));
+            expand();
+            tap(large.content.width() * .68f, large.content.height() * .82f);
+            assertEquals(1, outside);
+            assertEquals(0, touches);
+            assertFalse(window.busy());
+            window.show(compact, false, false, look, true);
+            assertSame(small, window.surface());
         });
     }
 

@@ -1,6 +1,5 @@
 package dev.sotkai.island;
 
-import android.content.res.ColorStateList;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -8,12 +7,10 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.IntConsumer;
 
 import static dev.sotkai.island.Ui.*;
 
@@ -58,8 +55,8 @@ final class Panel {
     final List<Runnable> updates = new ArrayList<>();
     long delay = 60_000;
     boolean interacting;
-    private final int tab, charge, playerVersion, controlsVersion;
-    private final boolean stopwatch, plugged, weather;
+    private final int tab, charge, controlsVersion;
+    private final boolean stopwatch, plugged, weather, showsPlayer, hadSession;
     private View chosen;
     private HorizontalScrollView tabs;
 
@@ -75,12 +72,15 @@ final class Panel {
         charge = s.charge;
         plugged = s.plugged;
         weather = tab == HOME && Weather.fresh(p);
-        playerVersion = s.player.revision;
+        showsPlayer = tab == HOME && p.has(Prefs.MUSIC) && Widgets.visible(p).contains(Widgets.PLAYER);
+        hadSession = s.player.present();
         controlsVersion = s.controlsVersion;
         view = new Shell(ui.c, look, false);
         LinearLayout box = ui.col();
         ui.pad(box, 0, 9, 0, 9);
-        box.addView(navigation(), ui.lp(FILL, FIT));
+        View header = navigation();
+        if (host instanceof OverlayWindow.Events && p.has(Prefs.GESTURES)) view.pullHeader(header);
+        box.addView(header, ui.lp(FILL, FIT));
         body = ui.col();
         ui.pad(body, 17, 10, 17, 9);
         content = ui.scroll(body);
@@ -133,6 +133,9 @@ final class Panel {
         tabs.setOverScrollMode(View.OVER_SCROLL_NEVER);
         tabs.setFadingEdgeLength(ui.dp(12));
         tabs.setHorizontalFadingEdgeEnabled(true);
+        // Isolate the edge fade from the shell underneath. At fractional scales
+        // its mask can otherwise punch a one-pixel seam through the background.
+        if (look.animate) tabs.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         LinearLayout icons = ui.row();
         for (int i : order(p)) {
             boolean active = state.tab == i;
@@ -167,7 +170,7 @@ final class Panel {
         if (state != next || state.tab != tab || state.stopwatch != stopwatch) return false;
         if (tab == FOCUS) return controlsVersion == s.controlsVersion;
         if (tab != HOME) return true;
-        return charge == s.charge && plugged == s.plugged && playerVersion == s.player.revision
+        return charge == s.charge && plugged == s.plugged && (!showsPlayer || hadSession == s.player.present())
                 && controlsVersion == s.controlsVersion && weather == Weather.fresh(p);
     }
 
@@ -212,27 +215,5 @@ final class Panel {
     void require(int access, String text, String button) {
         explanation(text);
         body.addView(action(button, () -> host.action(PERMISSION, access)), ui.lp(FILL, FIT));
-    }
-
-    SeekBar slider(String name, int max, int position, IntConsumer change) {
-        SeekBar slider = new SeekBar(ui.c);
-        slider.setContentDescription(name);
-        slider.setMax(max);
-        slider.setProgress(position);
-        slider.setProgressTintList(ColorStateList.valueOf(look.accent));
-        slider.setThumbTintList(ColorStateList.valueOf(look.accent));
-        slider.setProgressBackgroundTintList(ColorStateList.valueOf(look.stroke));
-        slider.setSplitTrack(false);
-        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int value, boolean user) {
-                if (user && !interacting) change.accept(value);
-            }
-            @Override public void onStartTrackingTouch(SeekBar bar) { interacting = true; }
-            @Override public void onStopTrackingTouch(SeekBar bar) {
-                interacting = false;
-                change.accept(bar.getProgress());
-            }
-        });
-        return slider;
     }
 }

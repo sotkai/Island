@@ -19,6 +19,7 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -36,6 +37,9 @@ public final class MainActivity extends Activity implements Panel.Host, Signals.
     private FrameLayout root, page, scrim;
     private ScrollView scroll;
     private LinearLayout nav;
+    private final ImageView[] navIcons = new ImageView[3];
+    private final TextView[] navLabels = new TextView[3];
+    private int highlighted = -1;
     private Panel.State panelState;
     private Panel panel;
     private int section;
@@ -91,6 +95,7 @@ public final class MainActivity extends Activity implements Panel.Host, Signals.
         LinearLayout content = ui.col();
         page = new FrameLayout(this);
         nav = ui.row();
+        buildNavigation();
         content.addView(page, new LinearLayout.LayoutParams(FILL, 0, 1));
         content.addView(nav, ui.lp(FILL, FIT));
         root.addView(content, ui.at(FILL, FILL, Gravity.CENTER));
@@ -224,8 +229,11 @@ public final class MainActivity extends Activity implements Panel.Host, Signals.
             else tick();
             return;
         }
-        if (section == HOME) rebuild();
-        else if (dashboard != null) dashboard.updatePreview(false);
+        if (dashboard == null || dashboard.islandOn != p.has(Prefs.ON)) rebuild();
+        else {
+            dashboard.refreshSignals();
+            tick();
+        }
     }
 
     void rebuild() {
@@ -238,7 +246,7 @@ public final class MainActivity extends Activity implements Panel.Host, Signals.
         int y = offsets[section];
         ScrollView current = scroll;
         current.post(() -> current.scrollTo(0, y));
-        navigation();
+        highlightDestination();
         tick();
     }
 
@@ -259,8 +267,9 @@ public final class MainActivity extends Activity implements Panel.Host, Signals.
         }
     }
 
-    private void navigation() {
-        nav.removeAllViews();
+    // A preview refresh can arrive between DOWN and UP. Keep touch and
+    // accessibility targets for the entire lifetime of the activity.
+    private void buildNavigation() {
         nav.setBackgroundColor(BG);
         ui.pad(nav, 12, 5, 12, 6);
         String[] names = {"Остров", "Стиль", "Настройки"};
@@ -269,14 +278,25 @@ public final class MainActivity extends Activity implements Panel.Host, Signals.
             int tab = i;
             LinearLayout button = ui.col();
             button.setGravity(Gravity.CENTER);
-            int color = section == tab ? LIME : QUIET;
-            button.setSelected(tab == section);
             ui.click(button, CLEAR, 18, () -> select(tab));
             ui.pad(button, 3, 6);
-            button.addView(ui.icon(icons[i], color), ui.lp(24, 24));
+            navIcons[i] = ui.icon(icons[i], QUIET);
+            button.addView(navIcons[i], ui.lp(24, 24));
             ui.space(button, 4);
-            button.addView(ui.line(names[i], 11.5f, color, true), ui.lp(FIT, FIT));
+            navLabels[i] = ui.line(names[i], 11.5f, QUIET, true);
+            button.addView(navLabels[i], ui.lp(FIT, FIT));
             nav.addView(button, ui.weight(FIT));
+        }
+    }
+
+    private void highlightDestination() {
+        if (highlighted == section) return;
+        highlighted = section;
+        for (int i = 0; i < nav.getChildCount(); i++) {
+            int color = i == section ? LIME : QUIET;
+            nav.getChildAt(i).setSelected(i == section);
+            navIcons[i].setColorFilter(color);
+            navLabels[i].setTextColor(color);
         }
     }
 

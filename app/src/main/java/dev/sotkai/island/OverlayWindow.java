@@ -19,6 +19,7 @@ final class OverlayWindow {
         void outside();
         void moved(int x, int y, boolean atEdge);
         default void gesture(IslandGesture.Action action) {}
+        default View preview(boolean opening) { return null; }
         default void settled() {}
         void touched(boolean down);
         void visibilityChanged();
@@ -30,6 +31,7 @@ final class OverlayWindow {
     private final WindowManager windows;
     private final Events events;
     private final IslandGesture gesture;
+    private final PanelPull pull;
     private final PillMorph morph = new PillMorph();
     private final int[] location = new int[2];
     private final Rect frame = new Rect(), content = new Rect();
@@ -55,6 +57,7 @@ final class OverlayWindow {
         spare = new OverlaySurface(context, this, windows);
         gesture = new IslandGesture(ui.density, ViewConfiguration.get(context).getScaledTouchSlop(),
                 ViewConfiguration.getLongPressTimeout());
+        pull = new PanelPull(ViewConfiguration.get(context).getScaledTouchSlop(), ui.density);
         recomputeBounds();
     }
 
@@ -105,20 +108,25 @@ final class OverlayWindow {
 
     void failed() { if (!removed) events.failure(); }
 
+    private void cancelContent() {
+        long now = SystemClock.uptimeMillis();
+        MotionEvent end = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+        try { current.dispatchContent(end); }
+        finally { end.recycle(); }
+    }
+
     private void cancelGesture() {
-        if (holding && current.expanded && current.child != null) {
-            long now = SystemClock.uptimeMillis();
-            MotionEvent end = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
-            try { current.dispatchContent(end); }
-            finally { end.recycle(); }
-        }
+        boolean interrupted = holding;
+        if (holding && current.expanded && current.child != null && !pull.captured()) cancelContent();
         current.removeCallbacks(dragFrame);
         dragPosted = holding = moving = false;
+        pull.cancel();
         gesture.cancel();
         if (current.child != null) {
             current.child.setPressed(false);
             resetPull(false);
         }
+        if (interrupted && !removed) events.touched(false);
     }
 
     void visible(boolean show) {
@@ -168,10 +176,13 @@ final class OverlayWindow {
         look = style;
         if (holding && current.child != next) cancelGesture();
         measureTarget(next, big, edge, placement, dot, style);
-        if (morph.active() && motion && style.animate && next == spare.child && spare.bounds.equals(frame)) {
+        if (morph.active() && motion && style.animate && next == spare.child
+                && spare.bounds.equals(frame) && spare.content.equals(content)) {
             swap();
             pendingResize = false;
-            morph.reverse();
+            current.showSurface();
+            if (morph.interactive()) morph.release(true);
+            else morph.reverse();
             return;
         }
         endMorph();
@@ -196,8 +207,47 @@ final class OverlayWindow {
             return;
         }
         if (animate) {
-            morph.start(spare.child, next, spare.content, current.content, style, this::settled);
+            morph.start(spare.child, next, spare.content, current.content, style, false, this::settled);
         } else if (exchange) spare.hideSurface(true);
+    }
+
+    /** Only the original surface owns the touch stream. The preview never accepts input. */
+    private boolean preview() {
+        if (!look.animate || morph.active() || !current.ready()) return false;
+        boolean opening = !current.expanded;
+        View next = events.preview(opening);
+        if (next == null || next.getParent() != null) return false;
+        Placement previous = safe;
+        LensGeometry lens = opening ? null : lens(look);
+        measureTarget(next, opening, false, lens, false, look);
+        safe = previous;
+        resetPull(false);
+        spare.bind(next, frame, content, opening, false, false, lens);
+        spare.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if (!spare.showSurface(false)) {
+            spare.hideSurface(true);
+            return false;
+        }
+        morph.start(current.child, next, current.content, spare.content, look, true, this::settled);
+        return true;
+    }
+
+    private void finishPull(MotionEvent event) {
+        boolean commit = event.getActionMasked() == MotionEvent.ACTION_UP &&
+                pull.commit(event.getRawY(), event.getEventTime());
+        boolean close = current.expanded;
+        holding = false;
+        pull.cancel();
+        gesture.cancel();
+        current.child.setPressed(false);
+        events.touched(false);
+        if (commit) {
+            if (close) events.outside();
+            else events.gesture(IslandGesture.Action.DOWN);
+        }
+        // A successful handoff passes through show(). If the host declined the
+        // gesture or it was cancelled, settle back into the original surface.
+        if (morph.interactive()) morph.release(false);
     }
 
     private void settled() {
@@ -314,7 +364,7 @@ final class OverlayWindow {
         if (!visible || removed || source.getVisibility() != View.VISIBLE || source.child == null) return false;
         int action = event.getActionMasked();
         if (source != current) {
-            if (action == MotionEvent.ACTION_DOWN && morph.active()) {
+            if (action == MotionEvent.ACTION_DOWN && !holding && morph.active()) {
                 if (current.expanded) events.outside();
                 else if (spare.expanded && current.bounds.contains((int) event.getRawX(), (int) event.getRawY()))
                     events.tapped();
@@ -322,11 +372,12 @@ final class OverlayWindow {
             return true;
         }
         if (action == MotionEvent.ACTION_OUTSIDE) {
-            events.outside();
+            if (!holding) events.outside();
             return false;
         }
         if (action != MotionEvent.ACTION_DOWN && !holding) return false;
         if (action == MotionEvent.ACTION_DOWN) {
+            pull.cancel();
             if (current.expanded && event.getY() < current.content.top - current.bounds.top - ui.dp(6)) {
                 // The reveal strip over the lens has no buttons. Treat it like a tap outside.
                 events.outside();
@@ -337,11 +388,37 @@ final class OverlayWindow {
                 events.outside();
                 return true;
             }
+            if (current.expanded && !morph.acceptsControls(current.child,
+                    event.getX() - (current.content.left - current.bounds.left),
+                    event.getY() - (current.content.top - current.bounds.top))) {
+                // A tap outside the currently revealed controls must not click a
+                // hidden button, even when its destination window already exists.
+                events.outside();
+                return true;
+            }
             holding = true;
             events.touched(true);
+            if (!morph.active() && p.has(Prefs.GESTURES) && !current.edge && !current.dot
+                    && ((!current.expanded && look.animate) || (current.expanded
+                    && current.child instanceof Shell shell
+                    && shell.inPullHeader(event.getY() - (current.content.top - current.bounds.top))))) {
+                pull.begin(current.expanded, event.getRawX(), event.getRawY(), event.getEventTime());
+            }
         }
         boolean ending = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL;
+        if (pull.captured()) {
+            if (ending || action == MotionEvent.ACTION_POINTER_DOWN) finishPull(event);
+            else if (action == MotionEvent.ACTION_MOVE) morph.pull(pull.progress(event.getRawY()));
+            return true;
+        }
         if (current.expanded) {
+            if (action == MotionEvent.ACTION_POINTER_DOWN) pull.cancel();
+            if (action == MotionEvent.ACTION_MOVE && pull.capture(event.getRawX(), event.getRawY())) {
+                cancelContent();
+                preview();
+                morph.pull(pull.progress(event.getRawY()));
+                return true;
+            }
             // Always consume the stream for padding and non-clickable regions too.
             current.dispatchContent(event);
             if (ending) {
@@ -372,7 +449,6 @@ final class OverlayWindow {
                 boolean restore = moving;
                 cancelGesture();
                 if (restore) resize();
-                events.touched(false);
             }
             case MotionEvent.ACTION_MOVE -> {
                 if (gesture.move(event.getRawX(), event.getRawY(), event.getEventTime())
@@ -385,6 +461,13 @@ final class OverlayWindow {
                     moving = true;
                     dragTo(dx, dy, false);
                 } else if (look.animate && gesture.swiping() && !morph.active()) {
+                    if (pull.capture(event.getRawX(), event.getRawY())) {
+                        if (preview()) {
+                            morph.pull(pull.progress(event.getRawY()));
+                            return true;
+                        }
+                        pull.cancel();
+                    }
                     float pull = IslandGesture.resistance(dy, ui.dp(52)) / ui.dp(52);
                     float side = Math.abs(IslandGesture.resistance(dx, ui.dp(60))) / ui.dp(60);
                     child.setPivotX(child.getWidth() / 2f);

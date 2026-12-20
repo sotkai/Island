@@ -25,14 +25,14 @@ public final class IslandService extends Service implements Signals.Observer, Pa
     private final Runnable dismiss = this::dismissAlert;
     private final Runnable redraw = this::redrawData;
     private final Runnable updateClock = () -> tick(true);
-    private final Runnable warm = this::prepareHome;
+    private final Runnable warm = this::preparePanel;
     private final Runnable deliver = this::deliverAlert;
     private final Runnable inspect = this::checkForeground;
     private final Runnable idleRefresh = () -> render(true);
     private final LiveActivities activities = new LiveActivities();
     private final IdleCamera idle = new IdleCamera();
     private boolean cameraOnly;
-    private long minimizedUntil;
+    private long minimizedUntil, pendingUntil;
     private Signals s;
     private Prefs p;
     private Ui ui;
@@ -168,22 +168,44 @@ public final class IslandService extends Service implements Signals.Observer, Pa
 
     private void scheduleWarm() {
         if (warmPosted || gone || state != null || alert != null || p.has(EDGE)
-                || p.has(ECONOMY) || (compact != null && compact.tab() != Panel.HOME)) return;
-        if (prepared != null && prepared.matches(prepared.state)) return;
+                || p.has(ECONOMY) || readyPanel()) return;
         warmPosted = true;
         main.postDelayed(warm, 300);
     }
 
-    private void prepareHome() {
+    private boolean readyPanel() {
+        return prepared != null && prepared.state.tab == (compact == null ? Panel.HOME : compact.tab())
+                && prepared.state.stopwatch == (compact != null && compact.stopwatch())
+                && prepared.matches(prepared.state);
+    }
+
+    private Panel.State initialState() {
+        Panel.State initial = new Panel.State(compact == null ? Panel.HOME : compact.tab());
+        initial.stopwatch = compact != null && compact.stopwatch();
+        return initial;
+    }
+
+    private void preparePanel() {
         warmPosted = false;
         if (destroyed || !p.has(ON) || state != null || alert != null || hidden()
                 || p.has(EDGE) || p.has(ECONOMY) || window.busy() || window.transitioning()
-                || (compact != null && compact.tab() != Panel.HOME)
-                || (prepared != null && prepared.matches(prepared.state))
+                || readyPanel()
                 || Widgets.visible(p).contains(Widgets.APP)) return;
         Look look = new Look(p);
-        prepared = new Panel(ui, look, new Panel.State(Panel.HOME), s, this);
+        prepared = new Panel(ui, look, initialState(), s, this);
         window.preparePanel(prepared.view, look);
+    }
+
+    @Override public View preview(boolean opening) {
+        if (destroyed || alert != null || hidden() || p.has(EDGE) || cameraOnly) return null;
+        if (!opening) {
+            if (cachedCompact == null) return null;
+            cachedCompact.tick();
+            return cachedCompact.view;
+        }
+        if (!readyPanel()) prepared = new Panel(ui, new Look(p), initialState(), s, this);
+        else prepared.tick();
+        return prepared.view;
     }
 
     private boolean hidden() {
@@ -208,7 +230,7 @@ public final class IslandService extends Service implements Signals.Observer, Pa
             activities.reset();
             wakeCamera();
             // Start the grace period when the user can actually see the island again.
-            idle.update(SystemClock.elapsedRealtime(), false, false);
+            idle.pause();
             panel = null;
             state = null;
             compact = null;
@@ -225,7 +247,11 @@ public final class IslandService extends Service implements Signals.Observer, Pa
         s.route.expire(now);
         Look look = new Look(p);
         boolean wasDot = cameraOnly;
-        if (state != null || p.has(EDGE) || alert != null) wakeCamera();
+        if (state != null || p.has(EDGE) || alert != null) {
+            minimizedUntil = 0;
+            cameraOnly = false;
+            idle.pause();
+        }
         if (state != null) {
             compact = null;
             if (panel == null || panelDirty || !panel.matches(state)) {
@@ -298,6 +324,15 @@ public final class IslandService extends Service implements Signals.Observer, Pa
         minimizedUntil = 0;
         cameraOnly = false;
         idle.wake(SystemClock.elapsedRealtime());
+    }
+
+    private void postponeIdle() {
+        if (gone || cameraOnly || state != null || alert != null || compact == null) return;
+        long now = SystemClock.elapsedRealtime();
+        long next = idle.visibleAgain(now);
+        if (next == Long.MAX_VALUE) return;
+        main.removeCallbacks(idleRefresh);
+        main.postDelayed(idleRefresh, next - now);
     }
 
     private Shell message(Look look) {
@@ -385,14 +420,25 @@ public final class IslandService extends Service implements Signals.Observer, Pa
         });
     }
 
+    private int alertDuration(Signals.Alert event) {
+        int duration = event.key == null ? 3400 : 7500;
+        if (Build.VERSION.SDK_INT < 29) return duration;
+        android.view.accessibility.AccessibilityManager a =
+                getSystemService(android.view.accessibility.AccessibilityManager.class);
+        return a.getRecommendedTimeoutMillis(duration,
+                android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS |
+                        android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT);
+    }
+
     @Override public void onAlert(Signals.Alert event) {
-        if (destroyed || window == null || hidden() || state != null || window.busy()) return;
+        if (destroyed || window == null || hidden() || state != null) return;
         // Until the card is visible, a touch must still target the island on screen.
         main.removeCallbacks(deliver);
         pendingAlert = null;
-        if (window.transitioning()) {
+        if (window.transitioning() || window.busy()) {
             pendingAlert = event;
-            main.postDelayed(deliver, 1000);
+            pendingUntil = SystemClock.uptimeMillis() + alertDuration(event);
+            main.postAtTime(deliver, pendingUntil);
             return;
         }
         if (event.key != null && shownAlert != null && event.key.equals(shownAlert.key)
@@ -404,14 +450,25 @@ public final class IslandService extends Service implements Signals.Observer, Pa
         }
         alert = event;
         main.removeCallbacks(dismiss);
-        main.postDelayed(dismiss, event.key != null ? 7500 : 3400);
+        main.postDelayed(dismiss, alertDuration(event));
         render(true);
     }
 
     private void deliverAlert() {
         Signals.Alert next = pendingAlert;
-        pendingAlert = null;
-        if (!destroyed && next != null && !window.transitioning()) onAlert(next);
+        if (next == null || destroyed) return;
+        if (state != null || SystemClock.uptimeMillis() >= pendingUntil) {
+            pendingAlert = null;
+        } else if (!window.transitioning() && !window.busy()) {
+            pendingAlert = null;
+            onAlert(next);
+        } else main.postAtTime(deliver, pendingUntil);
+    }
+
+    private void resumeAlerts() {
+        if (pendingAlert == null) return;
+        main.removeCallbacks(deliver);
+        main.post(deliver);
     }
 
     @Override public void onRemoved(String key) {
@@ -435,6 +492,11 @@ public final class IslandService extends Service implements Signals.Observer, Pa
 
     @Override public void tapped() {
         if (destroyed || hidden()) return;
+        if (alert == null && compact != null && compact.mode() == Compact.MESSAGE) {
+            // The notification was removed between DOWN and UP.
+            onData();
+            return;
+        }
         if (cameraOnly) {
             wakeCamera();
             render(true);
@@ -458,15 +520,11 @@ public final class IslandService extends Service implements Signals.Observer, Pa
     }
 
     private void openPanel() {
-        int tab = compact == null ? Panel.HOME : compact.tab();
-        if (tab == Panel.HOME && prepared != null && prepared.matches(prepared.state)) {
+        if (readyPanel()) {
             panel = prepared;
             state = panel.state;
             panelDirty = false;
-        } else {
-            state = new Panel.State(tab);
-            state.stopwatch = compact != null && compact.stopwatch();
-        }
+        } else state = initialState();
         prepared = null;
         render(true);
         scheduleCollapse();
@@ -474,10 +532,8 @@ public final class IslandService extends Service implements Signals.Observer, Pa
 
     @Override public void settled() {
         if (destroyed) return;
-        if (pendingAlert != null) {
-            main.removeCallbacks(deliver);
-            main.post(deliver);
-        }
+        postponeIdle();
+        resumeAlerts();
         if (dirty) onData();
         else scheduleWarm();
     }
@@ -525,7 +581,13 @@ public final class IslandService extends Service implements Signals.Observer, Pa
 
     @Override public void touched(boolean down) {
         main.removeCallbacks(shrink);
+        if (alert != null) {
+            main.removeCallbacks(dismiss);
+            if (!down) main.postDelayed(dismiss, alertDuration(alert));
+        }
         if (!down) {
+            postponeIdle();
+            resumeAlerts();
             if (dirty) onData();
             scheduleCollapse();
         }
@@ -563,7 +625,8 @@ public final class IslandService extends Service implements Signals.Observer, Pa
     }
 
     @Override public void collapse() {
-        if (state != null && panel != null && !panelDirty && panel.matches(state) && state.tab == Panel.HOME
+        if (state != null && panel != null && !panelDirty && panel.matches(state)
+                && (state.tab == Panel.HOME || state.tab == Panel.TIMER)
                 && state.scroll == 0 && state.tabScroll == 0 && !state.volumeVisible
                 && !p.has(ECONOMY) && !Widgets.visible(p).contains(Widgets.APP)) prepared = panel;
         state = null;

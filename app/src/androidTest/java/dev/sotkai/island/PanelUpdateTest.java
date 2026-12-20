@@ -44,6 +44,8 @@ public class PanelUpdateTest {
             panel.tick();
             assertTrue(panel.matches(home));
             s.player.revision++;
+            assertTrue(panel.matches(home));
+            s.controlsChanged();
             assertFalse(panel.matches(home));
             assertFalse(panel.matches(new Panel.State(Panel.HOME)));
         });

@@ -19,10 +19,19 @@ final class AlbumWave extends View {
     private static WeakReference<Bitmap> last = new WeakReference<>(null);
     private static int lastGeneration, lastBase, lastAccent, lastColor;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final boolean playing, animate;
+    private final Look look;
+    private final boolean tint;
+    private boolean playing, animate;
 
     AlbumWave(Context c, Look look, Bitmap artwork, boolean playing, boolean tint) {
         super(c);
+        this.look = look;
+        this.tint = tint;
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        bind(artwork, playing);
+    }
+
+    void bind(Bitmap artwork, boolean playing) {
         this.playing = playing;
         animate = look.animate && playing;
         int color = look.accent;
@@ -40,8 +49,8 @@ final class AlbumWave extends View {
             }
             color = lastColor;
         }
-        paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setColor(color);
+        invalidate();
     }
 
     private int extractColor(Bitmap bmp, int base, int fallback) {

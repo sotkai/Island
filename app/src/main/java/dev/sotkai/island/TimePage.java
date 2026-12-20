@@ -81,11 +81,11 @@ final class TimePage {
             long ms;
             if (watch) ms = state == null ? 0 : state.activeMillis(now);
             else ms = state == null ? defaultDuration : state.remaining(now);
-            amount.setText(TimeText.display(ms, !watch));
+            Ui.update(amount, TimeText.display(ms, !watch));
             ring.setProgress(watch ? (ms % 60_000) / 60_000f : state == null ? 1 :
                     (float) ms / Math.max(1, state.limit));
-            if (watch) caption.setText(String.format(Locale.ROOT, "%02d", ms / 10 % 100));
-            else caption.setText(state == null ? "До сигнала" : state.running ? "Осталось" : "Пауза");
+            if (watch) Ui.update(caption, String.format(Locale.ROOT, "%02d", ms / 10 % 100));
+            else Ui.update(caption, state == null ? "До сигнала" : state.running ? "Осталось" : "Пауза");
         });
         ui.space(body, 14);
 

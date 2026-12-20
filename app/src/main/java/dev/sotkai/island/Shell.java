@@ -32,6 +32,7 @@ final class Shell extends FrameLayout {
     private final boolean compact;
     private float progress = -1;
     private int lensGap;
+    private View pullHeader;
     private static final float[] noise = new float[200];
     static {
         Random random = new Random(843);
@@ -61,6 +62,12 @@ final class Shell extends FrameLayout {
 
     private float radius() {
         return Math.min(look.radius * density, Math.min(getWidth(), getHeight()) * .5f);
+    }
+
+    // The compositor clips a window's shadow at its rectangular boundaries.
+    // Keep the falloff inside the existing margin without enlarging the touch target.
+    void fitOverlayShadow(int margin) {
+        if (look.shadow) setElevation(Math.max(0, margin) * .4f);
     }
 
     private static File photoFile(Context c) { return new File(c.getFilesDir(), "wallpaper.jpg"); }
@@ -132,6 +139,12 @@ final class Shell extends FrameLayout {
 
     void protectLens(int pixels) { lensGap = pixels; }
 
+    void pullHeader(View header) { pullHeader = header; }
+
+    boolean inPullHeader(float y) {
+        return pullHeader != null && y >= 0 && y < pullHeader.getBottom();
+    }
+
     @Override protected void onDraw(Canvas canvas) {
         int w = getWidth(), h = getHeight();
         Bitmap photo = background;
@@ -189,6 +202,13 @@ final class Shell extends FrameLayout {
 
     @Override protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
+        if (pullHeader != null) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Look.alpha(look.ink, 78));
+            float center = getWidth() * .5f;
+            canvas.drawRoundRect(center - density * 16, density * 3.5f, center + density * 16,
+                    density * 6.5f, density * 1.5f, density * 1.5f, paint);
+        }
         if (progress >= 0) {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(look.accent);

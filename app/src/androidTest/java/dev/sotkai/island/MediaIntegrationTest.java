@@ -12,6 +12,10 @@ import android.media.session.PlaybackState;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -35,6 +39,8 @@ public class MediaIntegrationTest {
     private MediaSession session;
     private MediaSession second;
     private Player player;
+    private Signals signals;
+    private Panel panel;
     private Handler mainHandler;
     private final String title = "Island · " + java.util.UUID.randomUUID();
     private static final long ACTIONS = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE |
@@ -86,6 +92,7 @@ public class MediaIntegrationTest {
     @After public void tearDown() throws Exception {
         runOnMain(() -> {
             if (player != null) player.disconnect();
+            if (signals != null) signals.player.disconnect();
             if (second != null) {
                 second.setActive(false);
                 second.release();
@@ -207,6 +214,188 @@ public class MediaIntegrationTest {
         await("previous", previous::get);
         transport(PlaybackState.ACTION_SEEK_TO, () -> player.seek(45_000));
         await("seek", () -> Long.valueOf(45_000).equals(sought.get()) && player.position() == 45_000);
+    }
+
+    private static View find(View root, String label) {
+        if (label.contentEquals(root.getContentDescription() == null ? "" : root.getContentDescription()))
+            return root;
+        if (root instanceof TextView text && label.contentEquals(text.getText())) return root;
+        if (root instanceof ViewGroup group) for (int i = 0; i < group.getChildCount(); i++) {
+            View child = find(group.getChildAt(i), label);
+            if (child != null) return child;
+        }
+        return null;
+    }
+
+    private void buildPanel() throws Exception {
+        runOnMain(() -> {
+            signals = new Signals(context.getApplicationContext());
+            signals.player.connect(true);
+        });
+        await("card owns the fixture", () -> title.equals(signals.player.title));
+        runOnMain(() -> {
+            Ui ui = new Ui(context);
+            panel = new Panel(ui, new Look(signals.prefs), new Panel.State(Panel.HOME),
+                    signals, new Panel.Host() {
+                        @Override public void collapse() {}
+                        @Override public void refresh() { fail("unexpected refresh"); }
+                        @Override public void resize() {}
+                        @Override public void action(int type, int value) {}
+                    });
+            panel.view.measure(View.MeasureSpec.makeMeasureSpec(ui.dp(360), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(ui.dp(720), View.MeasureSpec.AT_MOST));
+            panel.view.layout(0, 0, panel.view.getMeasuredWidth(), panel.view.getMeasuredHeight());
+            assertNotNull(find(panel.view, title));
+        });
+    }
+
+    @Test public void pauseAndNewTrackRetainTheSameCardControlsAndOpenVolume() throws Exception {
+        buildPanel();
+        AtomicReference<View> play = new AtomicReference<>(), seek = new AtomicReference<>(), text = new AtomicReference<>();
+        AtomicReference<Compact> small = new AtomicReference<>();
+        AtomicReference<View> cover = new AtomicReference<>();
+        runOnMain(() -> {
+            play.set(find(panel.view, "Пауза"));
+            seek.set(find(panel.view, "Перемотка"));
+            text.set(find(panel.view, title));
+            assertNotNull(play.get());
+            assertNotNull(seek.get());
+            find(panel.view, "Громкость").performClick();
+            assertTrue(panel.state.volumeVisible);
+            small.set(new Compact(panel.ui, signals, panel.look, Compact.LIVE, null,
+                    panel.ui.dp(365), null, Compact.MUSIC));
+            cover.set(((ViewGroup) small.get().view.getChildAt(0)).getChildAt(0));
+            assertTrue(cover.get() instanceof TrackCover);
+            state(false, 43_000);
+        });
+        await("pause the fixture", () -> !signals.player.playing);
+        runOnMain(() -> {
+            panel.tick();
+            assertSame(play.get(), find(panel.view, "Воспроизвести"));
+            assertTrue(panel.matches(panel.state));
+            assertTrue(panel.state.volumeVisible);
+            assertNotNull(find(panel.view, "00:43"));
+            session.setMetadata(new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, title + " · эфир").build());
+        });
+        await("switch to live stream", () -> signals.player.duration == 0);
+        runOnMain(() -> {
+            small.get().tick();
+            assertTrue(small.get().matches(Compact.MUSIC, null));
+            assertSame(cover.get(), ((ViewGroup) small.get().view.getChildAt(0)).getChildAt(0));
+            panel.tick();
+            assertSame(text.get(), find(panel.view, title + " · эфир"));
+            assertSame(seek.get(), find(panel.view, "Перемотка"));
+            assertFalse(seek.get().isEnabled());
+            assertTrue(panel.matches(panel.state));
+            assertTrue(panel.state.volumeVisible);
+            session.setMetadata(new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, title + " 2")
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, 240_000).build());
+        });
+        await("seekable song", () -> signals.player.duration == 240_000);
+        runOnMain(() -> {
+            panel.tick();
+            assertSame(text.get(), find(panel.view, title + " 2"));
+            assertTrue(seek.get().isEnabled());
+            assertNotNull(find(panel.view, "04:00"));
+            assertTrue(panel.matches(panel.state));
+            signals.player.disconnect();
+            assertFalse(panel.matches(panel.state));
+        });
+    }
+
+    private static void slide(View seek, int action, float x) {
+        long now = SystemClock.uptimeMillis();
+        MotionEvent e = MotionEvent.obtain(now, now, action, seek.getWidth() * x, seek.getHeight() / 2f, 0);
+        try { seek.dispatchTouchEvent(e); } finally { e.recycle(); }
+    }
+
+    @Test public void cancelDuringSeekNeverSendsTheCommand() throws Exception {
+        buildPanel();
+        runOnMain(() -> {
+            MediaSlider seek = (MediaSlider) find(panel.view, "Перемотка");
+            slide(seek, MotionEvent.ACTION_DOWN, .2f);
+            slide(seek, MotionEvent.ACTION_MOVE, .75f);
+            assertTrue(panel.interacting);
+            assertTrue(seek.getProgress() > 600);
+            slide(seek, MotionEvent.ACTION_CANCEL, .75f);
+            assertFalse(panel.interacting);
+            assertTrue(seek.getProgress() < 300);
+            state(false, 54_000);
+        });
+        await("cancel processed", () -> !signals.player.playing);
+        runOnMain(() -> {
+            assertNull(sought.get());
+            assertEquals(54_000, signals.player.position());
+        });
+    }
+
+    @Test public void changingTrackWhileSeekingCannotSeekTheNextSong() throws Exception {
+        buildPanel();
+        runOnMain(() -> {
+            View seek = find(panel.view, "Перемотка");
+            slide(seek, MotionEvent.ACTION_DOWN, .2f);
+            slide(seek, MotionEvent.ACTION_MOVE, .8f);
+            assertTrue(panel.interacting);
+            session.setMetadata(new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, title + "B")
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, 500_000).build());
+        });
+        await("track change", () -> signals.player.duration == 500_000);
+        runOnMain(() -> {
+            panel.tick();
+            assertNotNull(find(panel.view, title));
+            slide(find(panel.view, "Перемотка"), MotionEvent.ACTION_UP, .8f);
+            assertFalse(panel.interacting);
+            assertNotNull(find(panel.view, title + "B"));
+            state(false, 25_000);
+        });
+        await("second song position", () -> !signals.player.playing);
+        runOnMain(() -> {
+            assertNull(sought.get());
+            assertEquals(25_000, signals.player.position());
+            View seek = find(panel.view, "Перемотка");
+            slide(seek, MotionEvent.ACTION_DOWN, .2f);
+            slide(seek, MotionEvent.ACTION_MOVE, .5f);
+            assertNotNull(find(panel.view, "04:10"));
+            slide(seek, MotionEvent.ACTION_UP, .5f);
+        });
+        await("valid release", () -> Long.valueOf(250_000).equals(sought.get()));
+    }
+
+    @Test public void equalTitlesAndLengthsDoNotConfuseTrackOrQueueIdentity() throws Exception {
+        AtomicInteger version = new AtomicInteger();
+        runOnMain(() -> {
+            version.set(player.trackRevision);
+            session.setMetadata(new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "second-item")
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, "Исполнитель теста")
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, 180_000).build());
+        });
+        await("new media id", () -> player.trackRevision > version.get());
+        runOnMain(() -> {
+            version.set(player.trackRevision);
+            session.setPlaybackState(new PlaybackState.Builder()
+                    .setState(PlaybackState.STATE_PLAYING, 11_000, 1f)
+                    .setActiveQueueItemId(49).setActions(ACTIONS).build());
+        });
+        await("new queue id", () -> player.trackRevision > version.get());
+    }
+
+    @Test public void accessibilityCanSeekWithoutARecordedTouch() throws Exception {
+        buildPanel();
+        runOnMain(() -> {
+            View seek = find(panel.view, "Перемотка");
+            android.os.Bundle args = new android.os.Bundle();
+            args.putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 500);
+            assertTrue(seek.performAccessibilityAction(
+                    android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(),
+                    args));
+            assertFalse(panel.interacting);
+        });
+        await("accessible seek", () -> Long.valueOf(90_000).equals(sought.get()));
     }
 
     private void transport(long command, Runnable action) throws Exception {

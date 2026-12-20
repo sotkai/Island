@@ -1,11 +1,8 @@
 package dev.sotkai.island;
 
-import android.media.session.PlaybackState;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
 import android.widget.TextView;
 
 import java.time.LocalDate;
@@ -41,7 +38,7 @@ final class HomePage {
                 case Widgets.TIME -> header();
                 case Widgets.APP -> currentApp();
                 case Widgets.PLAYER -> {
-                    if (s.player.present() && panel.p.has(Prefs.MUSIC)) media(s.player);
+                    if (s.player.present() && panel.p.has(Prefs.MUSIC)) new MediaCard(panel);
                     else empty();
                 }
                 case Widgets.QUICK -> actions();
@@ -182,88 +179,5 @@ final class HomePage {
         box.addView(copy, ui.weight(FIT));
         box.addView(ui.icon(R.drawable.ic_chevron_right, look.sub), ui.lp(18, 18));
         body.addView(box);
-    }
-
-    private void media(Player player) {
-        LinearLayout card = ui.col();
-        card.setBackground(ui.box(look.card, 20));
-        ui.pad(card, 12, 12, 12, 6);
-        LinearLayout song = ui.row();
-        song.addView(Compact.cover(ui, look, player.art, false, 54), ui.lp(54, 54));
-        ui.space(song, 12);
-        LinearLayout description = ui.col();
-        description.addView(ui.line(player.title, 15, look.ink, true));
-        ui.space(description, 3);
-        description.addView(ui.line(player.artist, 12, look.sub, false));
-        song.addView(description, ui.weight(FIT));
-        ui.space(song, 10);
-        song.addView(new AlbumWave(ui.c, look, player.art, player.playing, s.prefs.has(Prefs.ART_TINT)), ui.lp(20, 22));
-        ui.tap(song, () -> { panel.host.collapse(); player.open(); });
-        card.addView(song);
-        if (player.duration > 0) {
-            LinearLayout timeline = ui.row();
-            TextView elapsed = ui.line("", 11, look.sub, false);
-            elapsed.setFontFeatureSettings("tnum");
-            elapsed.setMinWidth(ui.dp(34));
-            TextView total = ui.line(TimeText.display(player.duration, false), 11, look.sub, false);
-            SeekBar seek = panel.slider("Перемотка", 1000, 0, value -> player.seek(player.duration * value / 1000));
-            if (!player.supports(PlaybackState.ACTION_SEEK_TO)) {
-                seek.setEnabled(false);
-                seek.setThumb(null);
-            }
-            timeline.addView(elapsed);
-            timeline.addView(seek, ui.weight(38));
-            timeline.addView(total);
-            card.addView(timeline);
-            panel.updates.add(() -> {
-                if (panel.interacting) return;
-                long position = player.position();
-                Ui.update(elapsed, TimeText.display(position, false));
-                seek.setProgress((int) (position * 1000 / Math.max(1, player.duration)));
-            });
-            panel.delay = 1000;
-        } else ui.space(card, 10);
-
-        LinearLayout controls = ui.row();
-        controls.setGravity(Gravity.CENTER);
-        SeekBar volume = panel.slider("Громкость", 100, 0, player::volume);
-        volume.setVisibility(panel.state.volumeVisible ? View.VISIBLE : View.GONE);
-        int[] lastVolume = {-1};
-        Runnable updateVolume = () -> {
-            if (!panel.state.volumeVisible || panel.interacting || lastVolume[0] == player.volumeRevision) return;
-            lastVolume[0] = player.volumeRevision;
-            volume.setProgress(player.volume());
-        };
-        panel.updates.add(updateVolume);
-        ImageView volumeKey = ui.key(R.drawable.ic_volume_2, "Громкость", look.sub, CLEAR, 20, 44, () -> {
-            panel.state.volumeVisible = !panel.state.volumeVisible;
-            volume.setVisibility(panel.state.volumeVisible ? View.VISIBLE : View.GONE);
-            lastVolume[0] = -1;
-            updateVolume.run();
-            panel.host.resize();
-        });
-        controls.addView(volumeKey);
-        controls.addView(new View(ui.c), ui.weight(1));
-        controls.addView(transport(R.drawable.ic_skip_back, "Предыдущий трек", player::previous,
-                player.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS)));
-        ui.space(controls, 6);
-        controls.addView(ui.key(player.playing ? R.drawable.ic_pause : R.drawable.ic_play,
-                player.playing ? "Пауза" : "Воспроизвести", look.onAccent, look.accent, 20, 46, player::toggle));
-        ui.space(controls, 6);
-        controls.addView(transport(R.drawable.ic_skip_forward, "Следующий трек", player::next,
-                player.supports(PlaybackState.ACTION_SKIP_TO_NEXT)));
-        controls.addView(new View(ui.c), ui.weight(1));
-        controls.addView(ui.key(R.drawable.ic_arrow_up_right, "Открыть плеер", look.sub, CLEAR, 20, 44,
-                () -> { panel.host.collapse(); player.open(); }));
-        card.addView(controls);
-        card.addView(volume, ui.lp(FILL, 40));
-        body.addView(card);
-    }
-
-    private View transport(int icon, String name, Runnable action, boolean available) {
-        View v = ui.key(icon, name, look.ink, CLEAR, 20, 42, action);
-        v.setEnabled(available);
-        v.setAlpha(available ? 1f : .35f);
-        return v;
     }
 }

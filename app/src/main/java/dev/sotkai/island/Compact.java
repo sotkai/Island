@@ -1,10 +1,8 @@
 package dev.sotkai.island;
 
-import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -32,7 +30,11 @@ final class Compact {
     private final TimerState timer;
     private final NavigationHint route;
     private final boolean stopwatch;
-    private final int playerVersion, controlsVersion, charge, download;
+    private final int controlsVersion, charge, download;
+    private int playerVersion;
+    private TrackCover artwork;
+    private AlbumWave wave;
+    private TextView track;
     private final boolean plugged, camera;
     private TextView clock, amount;
     private Dial ring;
@@ -71,11 +73,7 @@ final class Compact {
         else if (activity == DOWNLOAD && s.downloads.percent() >= 0) mode = DOWNLOAD;
         else if (activity == CLOCK) mode = CLOCK;
         else if (activity == MUSIC && s.player.present()) mode = MUSIC;
-        else if (activity == LIVE && route != null) mode = ROUTE;
-        else if (timer != null) mode = TIMER;
-        else if (s.player.present() && p.has(Prefs.MUSIC)) mode = MUSIC;
-        else if (s.downloads.percent() >= 0 && p.has(Prefs.DOWNLOADS)) mode = DOWNLOAD;
-        else mode = CLOCK;
+        else mode = automaticMode(activity == LIVE && route != null, timer != null);
 
         height = Math.round((mode == MESSAGE ? 66 : 42) * look.scale);
         if (lens != null && lens.active && mode != MESSAGE) lensContent(lens, maxWidth);
@@ -115,15 +113,14 @@ final class Compact {
             case MUSIC -> {
                 boolean demo = preview && !s.player.present();
                 int artSize = Math.round(30 * look.scale);
-                View cover = cover(ui, look, demo ? null : s.player.art, demo, artSize);
-                row.addView(cover, ui.lp(artSize, artSize));
+                row.addView(cover(demo, artSize), ui.lp(artSize, artSize));
                 ui.space(row, 9);
                 String title = demo ? "Ночной город" : s.player.title;
-                TextView song = ui.line(title, 13 * look.scale, look.ink, true);
-                song.setMaxWidth(ui.dp(Math.round(127 * look.scale)));
-                row.addView(song, ui.weight(FIT));
+                track = ui.line(title, 13 * look.scale, look.ink, true);
+                track.setMaxWidth(ui.dp(Math.round(127 * look.scale)));
+                row.addView(track, ui.weight(FIT));
                 ui.space(row, 10);
-                row.addView(new AlbumWave(ui.c, look, demo ? null : s.player.art, demo || s.player.playing, p.has(Prefs.ART_TINT)),
+                row.addView(wave,
                         ui.lp(Math.round(19 * look.scale), Math.round(20 * look.scale)));
                 if (p.has(Prefs.SHOW_CLOCK) && maxWidth >= ui.dp(182)) {
                     divider(row);
@@ -221,13 +218,15 @@ final class Compact {
             case MUSIC -> {
                 boolean demo = preview && !s.player.present();
                 int art = Math.round(24 * scale);
-                left.addView(cover(ui, look, demo ? null : s.player.art, demo, art), ui.lp(art, art));
+                left.addView(cover(demo, art), ui.lp(art, art));
                 ui.space(left, 7);
-                left.addView(new AlbumWave(ui.c, look, demo ? null : s.player.art, demo || s.player.playing, p.has(Prefs.ART_TINT)),
+                left.addView(wave,
                         ui.lp(Math.round(17 * scale), Math.round(17 * scale)));
                 if (p.has(Prefs.SHOW_CLOCK)) addClock(right, 14);
-                else right.addView(ui.line(demo ? "Ночной город" : s.player.title,
-                        12 * scale, look.ink, true));
+                else {
+                    track = ui.line(demo ? "Ночной город" : s.player.title, 12 * scale, look.ink, true);
+                    right.addView(track);
+                }
             }
             case TIMER -> {
                 ring = new Dial(ui.c, look.accent, look.stroke, 2f);
@@ -281,28 +280,47 @@ final class Compact {
         view.addView(row, new FrameLayout.LayoutParams(width, lens.pillHeight, Gravity.CENTER));
     }
 
-    static View cover(Ui ui, Look look, Bitmap art, boolean demo, int size) {
-        View artwork;
-        if (demo) artwork = new Vista(ui.c, true);
-        else if (art != null && !art.isRecycled()) {
-            ImageView image = new ImageView(ui.c);
-            image.setImageBitmap(art);
-            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            artwork = image;
-        } else {
-            artwork = ui.icon(R.drawable.ic_music_2, look.accent);
-            ui.pad(artwork, size / 5, size / 5);
+    private View cover(boolean demo, int size) {
+        wave = new AlbumWave(ui.c, look, demo ? null : s.player.art,
+                demo || s.player.playing, p.has(Prefs.ART_TINT));
+        if (!demo) {
+            artwork = new TrackCover(ui, look, size, s.player.art);
+            return artwork;
         }
-        artwork.setBackground(ui.box(look.stroke, size * .28f));
-        artwork.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
-        artwork.setClipToOutline(true);
-        return artwork;
+        View sample = new Vista(ui.c, true);
+        sample.setBackground(ui.box(look.stroke, size * .28f));
+        sample.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+        sample.setClipToOutline(true);
+        return sample;
+    }
+
+    private int automaticMode(boolean navigating, boolean timing) {
+        if (navigating) return ROUTE;
+        if (timing) return TIMER;
+        if (s.player.present() && p.has(Prefs.MUSIC)) return MUSIC;
+        if (s.downloads.percent() >= 0 && p.has(Prefs.DOWNLOADS)) return DOWNLOAD;
+        return CLOCK;
+    }
+
+    boolean canTickPreview() {
+        if (preview) {
+            if (mode == MUSIC) return (artwork != null) == s.player.present();
+            return mode != CLOCK || matchesMode(CLOCK);
+        }
+        if (mode == TIMER) return false; // A timer preference may have replaced the snapshot.
+        TimerState watch = s.timers.read(Timers.WATCH);
+        boolean timing = s.timers.read(Timers.TIMER) != null || (watch != null && watch.running);
+        return matchesMode(automaticMode(p.has(Prefs.ROUTE) && s.route.hint != null, timing));
     }
 
     boolean matches(int next, LensGeometry lens) {
-        if (mode != next || camera != (lens != null && lens.active)) return false;
+        return camera == (lens != null && lens.active) && matchesMode(next);
+    }
+
+    private boolean matchesMode(int next) {
+        if (mode != next) return false;
         return switch (mode) {
-            case MUSIC -> playerVersion == s.player.revision;
+            case MUSIC -> s.player.present();
             case ROUTE -> route != null && s.route.hint != null && route.turn == s.route.hint.turn
                     && route.distance.equals(s.route.hint.distance);
             case DOWNLOAD -> download == s.downloads.percent() && charge == s.charge && plugged == s.plugged;
@@ -339,6 +357,12 @@ final class Compact {
             Ui.update(amount, TimeText.display(value, !stopwatch));
             ring.setProgress(stopwatch ? value % 60000 / 60000f :
                     timer == null ? .76f : (float) value / Math.max(timer.limit, 1));
+        }
+        if (mode == MUSIC && artwork != null && playerVersion != s.player.revision) {
+            playerVersion = s.player.revision;
+            artwork.bind(s.player.art);
+            wave.bind(s.player.art, s.player.playing);
+            if (track != null) Ui.update(track, s.player.title);
         }
         if (mode == MUSIC && p.has(Prefs.PROGRESS)) {
             Player player = s.player;

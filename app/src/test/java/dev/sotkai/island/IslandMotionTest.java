@@ -88,11 +88,31 @@ public class IslandMotionTest {
 
     @Test
     public void testAlphaInBounds() {
-        assertEquals(0.0f, IslandMotion.alphaIn(0.0f), EPSILON);
-        assertEquals(0.0f, IslandMotion.alphaIn(0.2f), EPSILON);
-        assertEquals(1.0f, IslandMotion.alphaIn(0.8f), EPSILON);
-        assertEquals(1.0f, IslandMotion.alphaIn(1.0f), EPSILON);
-        assertTrue(IslandMotion.alphaIn(0.5f) > 0.4f && IslandMotion.alphaIn(0.5f) < 0.6f);
+        assertEquals(0.0f, IslandMotion.controlsAlpha(0.0f), EPSILON);
+        assertEquals(0.0f, IslandMotion.controlsAlpha(0.2f), EPSILON);
+        assertEquals(1.0f, IslandMotion.controlsAlpha(0.8f), EPSILON);
+        assertEquals(1.0f, IslandMotion.controlsAlpha(1.0f), EPSILON);
+        assertEquals(.5f, IslandMotion.controlsAlpha(0.5f), EPSILON);
+    }
+
+    @Test public void overlappingSurfacesNeverExposeTheWallpaperAtNormalOpacity() {
+        for (int i = 0; i <= 1000; i++) {
+            float t = i / 1000f;
+            float through = (1f - IslandMotion.alphaOut(t)) * (1f - IslandMotion.panelAlpha(t));
+            assertEquals(0f, through, EPSILON);
+        }
+    }
+
+    @Test public void draggingCannotParkInAnEmptyIntervalOrShowTwoSetsOfLabels() {
+        int blank = 0;
+        for (int i = 0; i <= 1000; i++) {
+            float t = i / 1000f;
+            float compact = IslandMotion.alphaOut(t);
+            float controls = IslandMotion.controlsAlpha(t);
+            if (compact == 0f && controls == 0f) blank++;
+            assertEquals(0f, compact * controls, EPSILON);
+        }
+        assertTrue(blank <= 1);
     }
 
     @Test

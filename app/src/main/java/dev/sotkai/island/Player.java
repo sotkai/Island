@@ -85,11 +85,12 @@ final class Player {
     private boolean listening;
     private PlaybackState state;
     private MediaMetadata metadata;
+    private String mediaId;
     String title = "", artist = "";
     Bitmap art;
     long duration;
     boolean playing;
-    int revision, volumeRevision;
+    int revision, volumeRevision, sessionRevision, trackRevision;
 
     Player(Context context, Runnable onChange) {
         c = context.getApplicationContext();
@@ -191,6 +192,14 @@ final class Player {
         boolean rebuild = next != active || playing != (rank(selected) >= 2) || buttonsChanged;
         boolean seekWhilePaused = !playing && selected != null && state != null
                 && selected.getPosition() != state.getPosition();
+        boolean trackChanged = next != active;
+        if (trackChanged) {
+            sessionRevision++;
+            volumeRevision++;
+        } else if (state != null && selected != null
+                && state.getActiveQueueItemId() != selected.getActiveQueueItemId()) {
+            trackChanged = true;
+        }
         active = next;
         state = selected;
         playing = rank(state) >= 2;
@@ -199,16 +208,24 @@ final class Player {
             if (winner != null && winner.label == null) winner.label = Access.label(c, next.getPackageName());
             String app = winner == null ? "" : winner.label;
             MediaDescription description = m == null ? null : m.getDescription();
+            String newId = description == null ? null : description.getMediaId();
             String newTitle = text(description == null ? null : description.getTitle(), app);
             String newArtist = text(description == null ? null : description.getSubtitle(), app);
             Bitmap cover = description == null ? null : description.getIconBitmap();
             long length = m == null ? 0 : Math.max(0, m.getLong(MediaMetadata.METADATA_KEY_DURATION));
-            rebuild |= !title.equals(newTitle) || !artist.equals(newArtist)
-                    || duration != length || !sameCover(art, cover);
+            trackChanged |= !java.util.Objects.equals(mediaId, newId)
+                    || !title.equals(newTitle) || !artist.equals(newArtist) || duration != length;
+            boolean artworkChanged = !sameCover(art, cover);
+            rebuild |= artworkChanged;
+            mediaId = newId;
             title = newTitle;
             artist = newArtist;
-            art = cover;
+            if (artworkChanged) art = cover;
             duration = length;
+        }
+        if (trackChanged) {
+            trackRevision++;
+            rebuild = true;
         }
         // The clock already reads the position every second, including after a seek.
         if (rebuild) revision++;

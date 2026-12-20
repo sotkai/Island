@@ -18,11 +18,13 @@ final class Dashboard {
     final Ui ui;
     final Prefs p;
     final int section;
+    final boolean islandOn;
     final LinearLayout body;
     private FrameLayout stage;
     private FrameLayout pinnedStage;
     private boolean pinned;
     private LinearLayout modes;
+    private int highlightedMode = Integer.MIN_VALUE;
     Compact preview;
 
     Dashboard(MainActivity activity, int section) {
@@ -30,6 +32,7 @@ final class Dashboard {
         ui = a.ui;
         p = a.p;
         this.section = section;
+        islandOn = p.has(Prefs.ON);
         body = ui.col();
         ui.pad(body, 18, 8, 18, 22);
     }
@@ -118,6 +121,10 @@ final class Dashboard {
         (pinned ? pinnedStage : stage).addView(preview.view, ui.at(FIT, FIT, Gravity.CENTER));
     }
 
+    void refreshSignals() {
+        if (preview != null && !preview.canTickPreview()) updatePreview(false);
+    }
+
     void updatePreview(boolean animate) {
         if (stage == null) return;
         Look look = new Look(p);
@@ -142,20 +149,27 @@ final class Dashboard {
                     .setInterpolator(new android.view.animation.OvershootInterpolator(.8f)).start();
         }
         if (modes == null) return;
+        int selected = switch (preview.mode()) {
+            case Compact.MUSIC, Compact.TIMER, Compact.MESSAGE -> preview.mode();
+            default -> Compact.CLOCK;
+        };
+        if (highlightedMode == selected) return;
+        highlightedMode = selected;
         modes.removeAllViews();
         int[] order = {Compact.CLOCK, Compact.MUSIC, Compact.TIMER, Compact.MESSAGE};
         int[] icons = {R.drawable.ic_clock, R.drawable.ic_music_2, R.drawable.ic_timer, R.drawable.ic_message_circle};
         String[] labels = {"Часы", "Музыка", "Таймер", "Чаты"};
         for (int i = 0; i < order.length; i++) {
             int choice = order[i];
-            boolean active = choice == mode || (mode == Compact.LIVE && i == 0);
+            boolean active = choice == selected;
             int ink = active ? INK : WHITE;
             LinearLayout key = ui.row();
             key.setGravity(Gravity.CENTER);
             key.setContentDescription("Предпросмотр · " + labels[i]);
             key.setSelected(active);
             ui.click(key, active ? WHITE : 0x8c0d1020, 21, () -> {
-                if (a.scenario == choice) a.openPanel(preview.tab());
+                if (a.scenario == choice || (a.scenario == Compact.LIVE && preview.mode() == choice))
+                    a.openPanel(preview.tab());
                 else {
                     a.scenario = choice;
                     updatePreview(true);
@@ -173,7 +187,7 @@ final class Dashboard {
 
     private void startPage() {
         ui.space(body, 15);
-        boolean on = p.has(Prefs.ON);
+        boolean on = islandOn;
         LinearLayout power = ui.row();
         ui.click(power, on ? SURFACE : LIME, 19, a::toggleIsland);
         ui.pad(power, 17, 12);

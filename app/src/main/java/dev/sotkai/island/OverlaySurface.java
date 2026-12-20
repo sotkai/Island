@@ -74,6 +74,8 @@ final class OverlaySurface extends FrameLayout {
         LayoutParams layout = new LayoutParams(item.width(), item.height(), Gravity.TOP | Gravity.LEFT);
         layout.leftMargin = item.left - frame.left;
         layout.topMargin = item.top - frame.top;
+        if (view instanceof Shell shell)
+            shell.fitOverlayShadow(Math.min(layout.leftMargin, frame.bottom - item.bottom));
         if (child != view) {
             removeAllViews();
             child = view;
@@ -82,9 +84,12 @@ final class OverlaySurface extends FrameLayout {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_AUTO);
     }
 
-    boolean showSurface() {
+    boolean showSurface() { return showSurface(true); }
+
+    boolean showSurface(boolean touchable) {
         setVisibility(VISIBLE);
-        params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        if (touchable) params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        else params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         return apply();
     }
 

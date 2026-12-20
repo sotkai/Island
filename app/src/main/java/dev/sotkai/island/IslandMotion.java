@@ -14,29 +14,44 @@ final class IslandMotion {
         }
     }
 
-    static float alphaIn(float t) {
-        t = Math.max(0.0f, Math.min(1.0f, t));
-        if (t < 0.2f) return 0.0f;
-        if (t > 0.8f) return 1.0f;
-        return (t - 0.2f) / 0.6f;
+    // At this point both surfaces are fully drawn.
+    static final float OVERLAP = .20f;
+    private static final float HANDOFF = .30f;
+
+    private static float fade(float position, float start, float end) {
+        float t = Math.max(0f, Math.min(1f, (position - start) / (end - start)));
+        return t * t * (3f - 2f * t);
     }
 
     static float alphaOut(float t) {
-        t = Math.max(0.0f, Math.min(1.0f, t));
-        if (t > 0.4f) return 0.0f;
-        return 1.0f - t / 0.4f;
+        // One background must stay opaque where two translucent surfaces overlap.
+        return 1f - fade(t, OVERLAP, HANDOFF);
     }
 
     static float panelAlpha(float size) {
-        return Math.min(1f, Math.max(0f, size * 3.5f));
+        return fade(size, 0f, OVERLAP);
     }
 
     static float controlsAlpha(float size) {
-        return alphaIn((size - .44f) * 1.5f);
+        // A finger may rest at any point of the transition. Avoid a dead interval
+        // between the outgoing labels and the incoming controls.
+        return fade(size, HANDOFF, .70f);
     }
 
     static float mix(float start, float end, float fraction) {
         return start + (end - start) * fraction;
+    }
+
+    /** Retarget from the current visible contour, never from elapsed spring time. */
+    static float settle(int style, boolean opening, float from, float t) {
+        return opening ? mix(from, 1f, shape(style, t)) : from * closingSize(style, t);
+    }
+
+    static int settleMillis(boolean opening, int duration, float from) {
+        float remaining = Math.min(1f, Math.abs((opening ? 1f : 0f) - from));
+        if (duration <= 0 || remaining < .001f) return 0;
+        int full = opening ? duration : Math.max(110, duration * 4 / 5);
+        return Math.max(60, Math.round(full * (float) Math.sqrt(remaining)));
     }
 
     /** Closing should reach the compact shape only when the large touch target goes away. */
