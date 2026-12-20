@@ -147,3 +147,7 @@
 Сделал Island для Android по мотивам [Top Island для Windows](https://apps.microsoft.com/detail/9nk4m2b1xw90). Интерфейс написал на Java с использованием Android SDK. Лицензии [Manrope](app/src/main/assets/licenses/Manrope.txt), [Lucide](app/src/main/assets/licenses/Lucide.txt) и [Shizuku API](app/src/main/assets/licenses/Shizuku.txt) включены в APK. Данные погоды предоставлены [Open-Meteo](https://open-meteo.com/) по [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 При работе над жестами и отображением событий я изучил [подборку Dynamic Island](https://github.com/topics/dynamic-island), [построение окна в ajitpal/dynamic-island-android](https://github.com/ajitpal/dynamic-island-android/blob/f9173d680cf9fda1f604b81a3f12d72ff9cf0075/app/src/main/java/com/ajit/dynamicisland/ui/IslandOverlay.kt#L126-L191) и [обработку касаний в Arusaky/Dynamic-Island-](https://github.com/Arusaky/Dynamic-Island-/blob/ed882f03d15cb00fa6375febb97a0269c8af7a76/app/src/main/java/com/akira/island/service/IslandService.kt#L600-L655). Реализация Island использует обычные ограниченные окна Android и не требует доступа к специальным возможностям. Код и графика других приложений в проект не включены.
+
+## Лицензия
+
+Разрешаю пользоваться Island и собирать свои версии для личного некоммерческого использования. Для распространения копий и коммерческого использования нужно моё письменное разрешение. [Условия использования](LICENSE)

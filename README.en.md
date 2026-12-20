@@ -109,3 +109,7 @@ Use `./gradlew connectedDebugAndroidTest` with a test emulator. Media tests need
 I built Island in Java using the Android SDK, inspired by [Top Island for Windows](https://apps.microsoft.com/detail/9nk4m2b1xw90). The APK includes licences for [Manrope](app/src/main/assets/licenses/Manrope.txt), [Lucide](app/src/main/assets/licenses/Lucide.txt) and [Shizuku API](app/src/main/assets/licenses/Shizuku.txt). Weather data comes from [Open-Meteo](https://open-meteo.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 I studied the [Dynamic Island topic](https://github.com/topics/dynamic-island), [window layout in ajitpal/dynamic-island-android](https://github.com/ajitpal/dynamic-island-android/blob/f9173d680cf9fda1f604b81a3f12d72ff9cf0075/app/src/main/java/com/ajit/dynamicisland/ui/IslandOverlay.kt#L126-L191) and [touch handling in Arusaky/Dynamic-Island-](https://github.com/Arusaky/Dynamic-Island-/blob/ed882f03d15cb00fa6375febb97a0269c8af7a76/app/src/main/java/com/akira/island/service/IslandService.kt#L600-L655). I wrote the overlay independently and used no code or artwork from those apps.
+
+## Licence
+
+I allow personal, non-commercial use and private builds of Island. Redistribution and commercial use require my written permission. [Terms of use](LICENSE)

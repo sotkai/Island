@@ -1,0 +1,22 @@
+Island · Android
+Copyright © 2026 SOTKAI
+
+Лицензия на использование
+
+Разрешаю бесплатно устанавливать и запускать Island на своих устройствах, изучать и изменять код, собирать и тестировать приложение для себя. Это разрешение действует только для личного некоммерческого использования. Можно делиться ссылкой на официальную страницу загрузки.
+
+Для коммерческого использования, продажи, включения в платный продукт или услугу, публикации и распространения оригинала или изменённых копий нужно моё предварительное письменное разрешение.
+
+Сохраняйте это уведомление в копиях. Условия касаются только моих материалов. Для сторонних компонентов действуют лицензии их авторов. Права, которые даёт закон или соглашение с GitHub, сохраняются. Все остальные права я оставляю за собой.
+
+Я предоставляю материалы как есть, без гарантий в пределах, допускаемых законом.
+
+Terms of use
+
+I grant you a free, non-exclusive licence to install and run Island on your own devices, study and modify the code, and build and test the app for personal, non-commercial use. You may share links to the official download page.
+
+Commercial use, sale, inclusion in a paid product or service, publication and distribution of the original or modified copies require my prior written permission.
+
+Keep this notice with copies. These terms cover only my own work. Third-party components remain under their respective licences. Rights under applicable law and the GitHub Terms of Service are unaffected. I reserve all other rights.
+
+I provide the materials as is, without warranties to the extent permitted by law.

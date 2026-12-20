@@ -204,7 +204,7 @@ final class SetupPage extends Options {
 
     private void licenses() {
         StringBuilder text = new StringBuilder();
-        for (String file : new String[]{"Weather", "Lucide", "Manrope", "Shizuku", "Apache-2.0"}) {
+        for (String file : new String[]{"SOTKAI", "Weather", "Lucide", "Manrope", "Shizuku", "Apache-2.0"}) {
             try (java.io.BufferedReader input = new java.io.BufferedReader(new java.io.InputStreamReader(
                     a.getAssets().open("licenses/" + file + ".txt"), java.nio.charset.StandardCharsets.UTF_8))) {
                 String line;
